@@ -633,6 +633,10 @@
 
         state.submitting = false;
         await prepareQuestionForCurrentIndex();
+        const currentBox = document.getElementById('currentQuestionCard');
+        if (currentBox) {
+          currentBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
       } catch (err) {
         state.submitting = false;
         showToast(err.message);
@@ -947,18 +951,17 @@
     }
 
     function renderWritingMode(script, total, currentPosDisplay) {
-      // 최근에 푼 문제가 현재 문제 바로 위에 오도록 역순 배치 (스크롤을 살짝만 올려도 방금 푼 문제부터 복습)
-      const reversedHistory = [...script.history].reverse();
-      const historyHtml = reversedHistory.length
+      // 1번 -> 2번 -> ... -> 5번 순으로 위에서 아래로 누적하여 현재 문제(6번) 바로 위에 직전 문제(5번)가 오도록 배치
+      const historyHtml = script.history.length
         ? `
           <div class="mb-6 space-y-4">
             <div class="flex items-center justify-between px-1">
-              <h3 class="text-xs sm:text-sm font-bold text-slate-700">푼 문제 흐름 (${script.history.length}개 완료 · 위로 스크롤해 직전 문제 복습)</h3>
+              <h3 class="text-xs sm:text-sm font-bold text-slate-700">푼 문제 누적 (${script.history.length}개 완료 · 위로 스크롤해 1번부터 복습)</h3>
               <button onclick="window.appActions.resetProgress('${script.id}')" class="text-xs font-semibold text-slate-400 hover:text-rose-600">
                 현재 회차 초기화
               </button>
             </div>
-            ${reversedHistory.map(item => `
+            ${script.history.map(item => `
               <div class="bento-card p-5 sm:p-6">
                 <div class="flex items-center justify-between text-xs font-semibold text-slate-400 mb-2">
                   <span class="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-600 font-bold">#${item.number} / ${total}</span>
@@ -983,7 +986,7 @@
       if (script.currentIndex >= total) {
         return `
           ${historyHtml}
-          <div class="glass-panel p-8 text-center">
+          <div id="currentQuestionCard" class="glass-panel p-8 text-center">
             <div class="mb-2">${renderCompletedBadge(script.completedCount)}</div>
             <h3 class="text-xl font-extrabold text-slate-900 mb-2">이 대본의 ${total}개 문장을 모두 완료했습니다!</h3>
             <p class="text-sm text-slate-500 mb-5">위쪽으로 스크롤해 푼 문제들을 살펴보거나, 아래 버튼으로 다음 회차를 시작할 수 있습니다.</p>
@@ -997,7 +1000,7 @@
       const q = state.currentQuestion;
       return `
         ${historyHtml}
-        <div class="glass-panel p-5 sm:p-7">
+        <div id="currentQuestionCard" class="glass-panel p-5 sm:p-7">
           <div class="flex items-center justify-between mb-4">
             <span class="px-3.5 py-1 rounded-full text-xs sm:text-sm font-extrabold bg-indigo-50 text-indigo-700">
               현재 문제 ${currentPosDisplay}/${total}
