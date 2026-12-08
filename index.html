@@ -104,7 +104,6 @@
       { value: 'gemini-4-hydrogen', label: 'gemini-4-hydrogen (기본 추천)' },
       { value: 'gemini-3.8-flash', label: 'gemini-3.8-flash (초고속 응답)' },
       { value: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (경량/초고속)' },
-      { value: 'gemini-2.5-flash', label: 'gemini-2.5-flash' },
       { value: '__custom__', label: '직접 입력 (Custom)' }
     ];
 
@@ -215,7 +214,6 @@
       dropTargetIndex: null
     };
 
-    // 타일 길게 누르기(Long-Press) 드래그 상태
     const longPressDrag = {
       timer: null,
       active: false,
@@ -355,46 +353,23 @@
     const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
     async function requestModelGenerate(model, key, promptText, maxTokens = 260) {
-      const cleanModel = model.trim().replace(/^models\//, '');
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(key)}`;
-      const body = {
-        contents: [{ parts: [{ text: promptText }] }],
-        generationConfig: {
-          maxOutputTokens: maxTokens,
-          temperature: 0.4
-        }
-      };
+      const cleanModel = String(model || '').trim().replace(/^models\//, '');
+      const cleanKey = String(key || '').trim();
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          ...body,
+          contents: [{ parts: [{ text: String(promptText || '') }] }],
           generationConfig: {
-            ...body.generationConfig,
-            thinkingConfig: { thinkingBudget: 0 }
+            maxOutputTokens: maxTokens,
+            temperature: 0.4
           }
         })
       });
 
       if (!res.ok) {
         const errText = await res.text();
-        if (res.status === 400 && /thinking/i.test(errText)) {
-          const retryRes = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body)
-          });
-          if (!retryRes.ok) {
-            const retryErrText = await retryRes.text();
-            const err = new Error(`Gemini API 오류 (${retryRes.status}): ${retryErrText.slice(0, 140)}`);
-            err.status = retryRes.status;
-            throw err;
-          }
-          const retryData = await retryRes.json();
-          const retryText = retryData?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-          if (!retryText) throw new Error('응답 텍스트가 비어 있습니다.');
-          return retryText.trim();
-        }
         const err = new Error(`Gemini API 오류 (${res.status}): ${errText.slice(0, 140)}`);
         err.status = res.status;
         throw err;
@@ -440,9 +415,6 @@
 
       throw lastErr || new Error('요청 처리에 실패했습니다.');
     }
-
-
-
 
     async function translateEnglishToKoreanCached(engSentence) {
       if (state.koreanCache[engSentence]) {
