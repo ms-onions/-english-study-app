@@ -3,53 +3,37 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MZ 영작 & 리스닝 스튜디오</title>
+  <title>English Studio</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
   <style>
     body {
-      font-family: 'Noto Sans KR', sans-serif;
-      background-color: #FFFDF7;
-      background-image:
-        radial-gradient(#FFD6E7 1.5px, transparent 1.5px),
-        radial-gradient(#C7F2E3 1.5px, #FFFDF7 1.5px);
-      background-size: 28px 28px;
-      background-position: 0 0, 14px 14px;
-      color: #1E1B2E;
+      font-family: 'Plus Jakarta Sans', 'Noto Sans KR', sans-serif;
+      background-color: #F6F7FB;
+      color: #18181B;
     }
-    .font-pop {
-      font-family: 'Fredoka', 'Noto Sans KR', sans-serif;
-    }
-    .neo-card {
+    .clean-card {
       background: #FFFFFF;
-      border: 3px solid #1E1B2E;
-      box-shadow: 5px 5px 0px #1E1B2E;
-      border-radius: 22px;
+      border: 1px solid #E4E4E7;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+      border-radius: 18px;
     }
-    .neo-btn {
-      border: 2.5px solid #1E1B2E;
-      box-shadow: 3px 3px 0px #1E1B2E;
-      border-radius: 14px;
-      transition: transform 0.1s ease, box-shadow 0.1s ease;
+    .clean-btn {
+      border: 1px solid #D4D4D8;
+      border-radius: 11px;
+      transition: background-color 0.15s ease, transform 0.08s ease;
     }
-    .neo-btn:hover:not(:disabled) {
-      transform: translate(-1px, -1px);
-      box-shadow: 4px 4px 0px #1E1B2E;
+    .clean-btn:hover:not(:disabled) {
+      background-color: #F4F4F5;
     }
-    .neo-btn:active:not(:disabled) {
-      transform: translate(2px, 2px);
-      box-shadow: 1px 1px 0px #1E1B2E;
+    .clean-btn:active:not(:disabled) {
+      transform: scale(0.98);
     }
-    .neo-btn:disabled {
-      opacity: 0.5;
+    .clean-btn:disabled {
+      opacity: 0.45;
       cursor: not-allowed;
-    }
-    .neo-pill {
-      border: 2px solid #1E1B2E;
-      box-shadow: 2px 2px 0px #1E1B2E;
-      border-radius: 999px;
     }
   </style>
 </head>
@@ -58,9 +42,10 @@
 
   <script>
     const STORAGE_KEYS = {
-      SCRIPTS: 'mz_eng_studio_scripts_v1',
-      DAILY_LOGS: 'mz_eng_studio_daily_logs_v1',
-      API_KEY: 'mz_eng_studio_gemini_api_key_v1'
+      SCRIPTS: 'english_studio_scripts_v2',
+      DAILY_LOGS: 'english_studio_daily_logs_v2',
+      API_KEY: 'english_studio_gemini_api_key_v2',
+      MODEL_NAME: 'english_studio_gemini_model_v2'
     };
 
     const SAMPLE_SCRIPTS = [
@@ -68,7 +53,7 @@
         id: 'sample-1',
         title: '인턴 일상 회화 101',
         category: '일상 · 오피스',
-        accent: '#FF85B3',
+        accent: '#EC4899',
         sentences: [
           "I couldn't agree with you more on that point.",
           "Let's circle back to this after the morning standup.",
@@ -84,7 +69,7 @@
         id: 'sample-2',
         title: '여행 & 카페 리얼 표현',
         category: '여행 · 카페',
-        accent: '#5CE1E6',
+        accent: '#0EA5E9',
         sentences: [
           "Could I get an iced oat latte with a light splash of vanilla?",
           "This place is a hidden gem that most tourists miss.",
@@ -112,15 +97,17 @@
     }
 
     let state = {
-      view: 'library', // 'library' | 'workspace' | 'history'
-      mode: 'writing', // 'writing' | 'listening'
+      view: 'library',
+      mode: 'writing',
       activeScriptId: null,
       scripts: [],
       dailyLogs: {},
       apiKey: '',
+      modelName: 'gemini-2.0-flash',
       showApiModal: false,
       showAddScriptModal: false,
-      currentQuestion: null, // { index, english, korean, loading, error }
+      editingScriptId: null,
+      currentQuestion: null,
       userAnswer: '',
       submitting: false,
       toast: '',
@@ -141,8 +128,8 @@
     }
 
     function loadData() {
-      const savedApiKey = localStorage.getItem(STORAGE_KEYS.API_KEY) || '';
-      state.apiKey = savedApiKey;
+      state.apiKey = localStorage.getItem(STORAGE_KEYS.API_KEY) || '';
+      state.modelName = localStorage.getItem(STORAGE_KEYS.MODEL_NAME) || 'gemini-2.0-flash';
 
       const rawScripts = localStorage.getItem(STORAGE_KEYS.SCRIPTS);
       if (rawScripts) {
@@ -210,9 +197,10 @@
       if (!key) {
         state.showApiModal = true;
         render();
-        throw new Error('먼저 상단의 [API 키 설정]에서 Gemini API 키를 입력해 주세요!');
+        throw new Error('먼저 상단의 [API 키 설정]에서 Gemini API 키를 입력해 주세요.');
       }
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+      const model = (state.modelName || 'gemini-2.0-flash').trim().replace(/^models\//, '');
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -222,7 +210,7 @@
       });
       if (!res.ok) {
         const errText = await res.text();
-        throw new Error(`Gemini API 오류 (${res.status}): ${errText.slice(0, 120)}`);
+        throw new Error(`Gemini API 오류 (${res.status}): ${errText.slice(0, 140)}`);
       }
       const data = await res.json();
       const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
@@ -288,7 +276,7 @@
       if (!script || !q || q.loading || state.submitting) return;
       const answer = state.userAnswer.trim();
       if (!answer) {
-        showToast('영어로 답안을 먼저 입력해 주세요!');
+        showToast('영어로 답안을 먼저 입력해 주세요.');
         return;
       }
 
@@ -296,7 +284,7 @@
       render();
 
       try {
-        const prompt = `당신은 친절하고 센스 있는 영어 튜터입니다. 아래 [원문]과 [사용자 영작]을 비교해 짧고 명확하게 피드백해 주세요.
+        const prompt = `당신은 친절하고 명확한 영어 튜터입니다. 아래 [원문]과 [사용자 영작]을 비교해 짧고 명확하게 피드백해 주세요.
 반드시 아래 기준을 반영해 2~4문장 이내로 간결하게 작성하세요:
 1) 문법 오류 여부
 2) 원문과 100% 같지 않더라도 원어민이 자연스럽게 쓰는 표현인지 여부
@@ -412,29 +400,29 @@
     function renderHeader() {
       const hasKey = Boolean((state.apiKey || '').trim());
       return `
-        <header class="neo-card p-4 sm:p-5 mb-6 flex flex-wrap items-center justify-between gap-3 bg-white">
+        <header class="clean-card p-4 sm:p-5 mb-6 flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-3 cursor-pointer" onclick="window.appActions.goLibrary()">
-            <div class="w-11 h-11 rounded-2xl bg-[#FF85B3] border-2 border-[#1E1B2E] flex items-center justify-center text-2xl shadow-[2px_2px_0px_#1E1B2E]">
-              ✨
+            <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center text-base font-extrabold">
+              ES
             </div>
             <div>
-              <h1 class="font-pop text-xl sm:text-2xl font-bold tracking-tight">MZ ENG STUDIO</h1>
-              <p class="text-xs text-slate-600 font-medium">내 대본으로 하는 영작 & 원어민 리스닝</p>
+              <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-zinc-900">English Studio</h1>
+              <p class="text-xs text-zinc-500">영어 대본 영작 &amp; 원어민 리스닝</p>
             </div>
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
             <button onclick="window.appActions.goLibrary()"
-              class="neo-btn px-3.5 py-2 text-xs sm:text-sm font-bold ${state.view === 'library' ? 'bg-[#FFE66D]' : 'bg-white'}">
-              📚 대본 라이브러리
+              class="clean-btn px-3.5 py-2 text-xs sm:text-sm font-bold ${state.view === 'library' ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white text-zinc-700'}">
+              대본 라이브러리
             </button>
             <button onclick="window.appActions.goHistory()"
-              class="neo-btn px-3.5 py-2 text-xs sm:text-sm font-bold ${state.view === 'history' ? 'bg-[#C7F2E3]' : 'bg-white'}">
-              📅 일자별 기록
+              class="clean-btn px-3.5 py-2 text-xs sm:text-sm font-bold ${state.view === 'history' ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white text-zinc-700'}">
+              일자별 기록
             </button>
             <button onclick="window.appActions.openApiModal()"
-              class="neo-btn px-3.5 py-2 text-xs sm:text-sm font-bold ${hasKey ? 'bg-[#E3D7FF]' : 'bg-[#FF9F68]'}">
-              🔑 ${hasKey ? 'API 키 설정됨' : 'API 키 입력'}
+              class="clean-btn px-3.5 py-2 text-xs sm:text-sm font-bold ${hasKey ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'bg-amber-50 border-amber-300 text-amber-800'}">
+              ${hasKey ? 'API 설정됨' : 'API 키 설정'}
             </button>
           </div>
         </header>
@@ -447,31 +435,46 @@
         const done = Math.min(s.currentIndex, total);
         const pct = total ? Math.round((done / total) * 100) : 0;
         return `
-          <div class="neo-card p-5 flex flex-col justify-between gap-4">
+          <div class="clean-card p-5 flex flex-col justify-between gap-4">
             <div>
-              <div class="flex items-center justify-between gap-2 mb-3">
-                <span class="neo-pill px-3 py-1 text-xs font-bold" style="background:${s.accent || '#FFE66D'}">
+              <div class="flex items-center justify-between gap-2 mb-2.5">
+                <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-zinc-100 text-zinc-700">
                   ${escapeHtml(s.category || '일반')}
                 </span>
-                <span class="text-xs font-bold text-slate-600">${done} / ${total} 문장 (${pct}%)</span>
+                <div class="flex items-center gap-1.5">
+                  <button onclick="window.appActions.openEditModal('${s.id}')"
+                    class="clean-btn px-2.5 py-1 text-xs font-semibold text-zinc-700 bg-white">
+                    수정
+                  </button>
+                  <button onclick="window.appActions.deleteScript('${s.id}')"
+                    class="clean-btn px-2.5 py-1 text-xs font-semibold text-rose-600 border-rose-200 bg-rose-50/50 hover:bg-rose-50">
+                    삭제
+                  </button>
+                </div>
               </div>
-              <h2 class="text-xl font-black mb-1">${escapeHtml(s.title)}</h2>
-              <p class="text-xs text-slate-500 line-clamp-2">
-                첫 문장: "${escapeHtml(s.sentences[0] || '')}"
+
+              <h2 class="text-lg font-extrabold text-zinc-900 mb-1">${escapeHtml(s.title)}</h2>
+              <p class="text-xs text-zinc-500 line-clamp-2 mb-3">
+                "${escapeHtml(s.sentences[0] || '')}"
               </p>
-              <div class="w-full h-3 bg-slate-100 rounded-full border-2 border-[#1E1B2E] mt-3 overflow-hidden">
-                <div class="h-full bg-[#7CE0C3]" style="width:${pct}%"></div>
+
+              <div class="flex items-center justify-between text-xs font-semibold text-zinc-600 mb-1.5">
+                <span>진행률</span>
+                <span>${done} / ${total} 문장 (${pct}%)</span>
+              </div>
+              <div class="w-full h-2 bg-zinc-100 rounded-full overflow-hidden">
+                <div class="h-full bg-indigo-600 rounded-full transition-all" style="width:${pct}%"></div>
               </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-2.5 pt-2">
+            <div class="grid grid-cols-2 gap-2.5 pt-1">
               <button onclick="window.appActions.openScript('${s.id}', 'writing')"
-                class="neo-btn py-2.5 px-3 text-sm font-black bg-[#FFE66D]">
-                ✍️ 영작 (${done + 1 <= total ? done + 1 : total}/${total})
+                class="clean-btn py-2.5 px-3 text-xs sm:text-sm font-bold bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700">
+                영작 (${done + 1 <= total ? done + 1 : total}/${total})
               </button>
               <button onclick="window.appActions.openScript('${s.id}', 'listening')"
-                class="neo-btn py-2.5 px-3 text-sm font-black bg-[#AEE6FF]">
-                🎧 리스닝
+                class="clean-btn py-2.5 px-3 text-xs sm:text-sm font-bold bg-white text-zinc-800">
+                리스닝
               </button>
             </div>
           </div>
@@ -481,16 +484,16 @@
       return `
         <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
           <div>
-            <h2 class="text-2xl font-black">저장된 영어 대본</h2>
-            <p class="text-sm text-slate-600">오늘 연습할 대본을 고르고 영작 또는 리스닝을 시작해 보세요.</p>
+            <h2 class="text-xl sm:text-2xl font-extrabold text-zinc-900">대본 라이브러리</h2>
+            <p class="text-xs sm:text-sm text-zinc-500">대본을 추가·수정·삭제하고 영작 또는 리스닝 연습을 시작하세요.</p>
           </div>
           <button onclick="window.appActions.openAddModal()"
-            class="neo-btn px-4 py-2.5 text-sm font-black bg-[#FF85B3] text-[#1E1B2E]">
-            ➕ 새 대본 추가
+            class="clean-btn px-4 py-2.5 text-xs sm:text-sm font-bold bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700">
+            + 새 대본 추가
           </button>
         </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-          ${cards || `<div class="neo-card p-8 text-center col-span-2">저장된 대본이 없습니다. 새 대본을 추가해 주세요!</div>`}
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          ${cards || `<div class="clean-card p-8 text-center col-span-2 text-sm text-zinc-500">저장된 대본이 없습니다. 우측 상단 [+ 새 대본 추가]로 대본을 등록해 보세요.</div>`}
         </div>
       `;
     }
@@ -503,25 +506,25 @@
       const currentPosDisplay = Math.min(script.currentIndex + 1, total);
 
       return `
-        <div class="neo-card p-4 sm:p-5 mb-5 flex flex-wrap items-center justify-between gap-3 bg-[#FFF8D6]">
+        <div class="clean-card p-4 sm:p-5 mb-5 flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-3">
-            <button onclick="window.appActions.goLibrary()" class="neo-btn px-3 py-1.5 text-xs font-bold bg-white">
+            <button onclick="window.appActions.goLibrary()" class="clean-btn px-3 py-1.5 text-xs font-bold bg-white text-zinc-700">
               ← 목록
             </button>
             <div>
-              <div class="text-xs font-bold text-slate-600">${escapeHtml(script.category || '')}</div>
-              <h2 class="text-lg sm:text-xl font-black">${escapeHtml(script.title)}</h2>
+              <div class="text-xs font-semibold text-zinc-500">${escapeHtml(script.category || '')}</div>
+              <h2 class="text-base sm:text-lg font-extrabold text-zinc-900">${escapeHtml(script.title)}</h2>
             </div>
           </div>
 
           <div class="flex items-center gap-2">
             <button onclick="window.appActions.switchMode('writing')"
-              class="neo-btn px-4 py-2 text-sm font-black ${state.mode === 'writing' ? 'bg-[#FF85B3]' : 'bg-white'}">
-              ✍️ Writing
+              class="clean-btn px-3.5 py-2 text-xs sm:text-sm font-bold ${state.mode === 'writing' ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700' : 'bg-white text-zinc-700'}">
+              Writing
             </button>
             <button onclick="window.appActions.switchMode('listening')"
-              class="neo-btn px-4 py-2 text-sm font-black ${state.mode === 'listening' ? 'bg-[#5CE1E6]' : 'bg-white'}">
-              🎧 Listening
+              class="clean-btn px-3.5 py-2 text-xs sm:text-sm font-bold ${state.mode === 'listening' ? 'bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700' : 'bg-white text-zinc-700'}">
+              Listening
             </button>
           </div>
         </div>
@@ -535,27 +538,27 @@
         ? `
           <div class="mb-6 space-y-3">
             <div class="flex items-center justify-between">
-              <h3 class="text-sm font-black text-slate-700">📜 내가 푼 문제 이력 (${script.history.length}개 완료 · 위로 스크롤해 복습)</h3>
-              <button onclick="window.appActions.resetProgress('${script.id}')" class="text-xs underline text-slate-500 hover:text-red-600">
+              <h3 class="text-xs sm:text-sm font-extrabold text-zinc-700">완료한 문제 이력 (${script.history.length}개 · 위로 스크롤해 복습)</h3>
+              <button onclick="window.appActions.resetProgress('${script.id}')" class="text-xs font-semibold text-zinc-400 hover:text-rose-600">
                 진도 초기화
               </button>
             </div>
-            <div class="max-h-80 overflow-y-auto space-y-3 pr-1">
+            <div class="max-h-80 overflow-y-auto space-y-2.5 pr-1">
               ${script.history.map(item => `
-                <div class="neo-card p-4 bg-[#F7F9FF]">
-                  <div class="flex items-center justify-between text-xs font-bold text-slate-500 mb-1.5">
-                    <span class="neo-pill px-2.5 py-0.5 bg-[#E3D7FF] text-[#1E1B2E]">#${item.number} / ${total}</span>
+                <div class="clean-card p-4 bg-white">
+                  <div class="flex items-center justify-between text-xs font-semibold text-zinc-400 mb-1.5">
+                    <span class="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold">#${item.number} / ${total}</span>
                     <span>${item.date}</span>
                   </div>
-                  <p class="text-sm font-bold text-slate-900 mb-2">🇰🇷 ${escapeHtml(item.korean)}</p>
-                  <div class="text-xs bg-white border-2 border-[#1E1B2E] rounded-xl p-2.5 mb-2">
+                  <p class="text-sm font-bold text-zinc-900 mb-2">${escapeHtml(item.korean)}</p>
+                  <div class="text-xs bg-zinc-50 border border-zinc-200 rounded-xl p-2.5 mb-1.5">
                     <span class="font-bold text-indigo-700">내 영작:</span> ${escapeHtml(item.userAnswer)}
                   </div>
-                  <div class="text-xs bg-white border-2 border-[#1E1B2E] rounded-xl p-2.5 mb-2">
+                  <div class="text-xs bg-zinc-50 border border-zinc-200 rounded-xl p-2.5 mb-2">
                     <span class="font-bold text-emerald-700">원문:</span> ${escapeHtml(item.originalEnglish)}
                   </div>
-                  <div class="text-xs sm:text-sm bg-[#FFF3C4] border-2 border-[#1E1B2E] rounded-xl p-3 leading-relaxed">
-                    <span class="font-black">💡 피드백:</span> ${escapeHtml(item.feedback)}
+                  <div class="text-xs sm:text-sm bg-amber-50/70 border border-amber-200 rounded-xl p-3 text-zinc-800 leading-relaxed">
+                    <span class="font-bold text-amber-900">피드백:</span> ${escapeHtml(item.feedback)}
                   </div>
                 </div>
               `).join('')}
@@ -567,12 +570,11 @@
       if (script.currentIndex >= total) {
         return `
           ${historyHtml}
-          <div class="neo-card p-8 text-center bg-[#C7F2E3]">
-            <div class="text-4xl mb-2">🎉</div>
-            <h3 class="text-2xl font-black mb-2">이 대본의 ${total}개 문장을 모두 영작했어요!</h3>
-            <p class="text-sm text-slate-700 mb-4">위 이력에서 내가 쓴 문장과 피드백을 복습하거나, 처음부터 다시 도전해 보세요.</p>
-            <button onclick="window.appActions.resetProgress('${script.id}')" class="neo-btn px-5 py-2.5 text-sm font-black bg-[#FFE66D]">
-              🔄 1번부터 다시 풀기
+          <div class="clean-card p-8 text-center">
+            <h3 class="text-xl font-extrabold text-zinc-900 mb-2">이 대본의 ${total}개 문장을 모두 완료했습니다.</h3>
+            <p class="text-sm text-zinc-500 mb-4">위 이력에서 내가 작성한 문장과 피드백을 복습하거나 처음부터 다시 시작할 수 있습니다.</p>
+            <button onclick="window.appActions.resetProgress('${script.id}')" class="clean-btn px-5 py-2.5 text-sm font-bold bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700">
+              1번부터 다시 풀기
             </button>
           </div>
         `;
@@ -581,37 +583,37 @@
       const q = state.currentQuestion;
       return `
         ${historyHtml}
-        <div class="neo-card p-5 sm:p-6 bg-white">
+        <div class="clean-card p-5 sm:p-6">
           <div class="flex items-center justify-between mb-4">
-            <span class="neo-pill px-4 py-1 text-sm font-black bg-[#FFE66D]">
+            <span class="px-3.5 py-1 rounded-full text-xs sm:text-sm font-extrabold bg-indigo-50 text-indigo-700">
               ${currentPosDisplay}/${total}
             </span>
-            <span class="text-xs font-bold text-slate-500">한국어를 보고 영어로 작성해 주세요</span>
+            <span class="text-xs font-medium text-zinc-500">한국어 문장을 영어로 작성해 주세요</span>
           </div>
 
           ${
             !q || q.loading
-              ? `<div class="py-8 text-center text-sm font-bold text-slate-600 animate-pulse">✨ 다음 한국어 문제를 만드는 중...</div>`
+              ? `<div class="py-8 text-center text-sm font-semibold text-zinc-500">문제를 불러오는 중...</div>`
               : q.error
-                ? `<div class="p-4 rounded-2xl bg-rose-100 border-2 border-[#1E1B2E] text-sm font-bold text-rose-800 mb-4">
+                ? `<div class="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs sm:text-sm font-semibold text-rose-700 mb-4">
                      ${escapeHtml(q.error)}
                    </div>`
-                : `<div class="p-4 sm:p-5 rounded-2xl bg-[#FFF0F6] border-2 border-[#1E1B2E] mb-4">
-                     <div class="text-xs font-black text-[#D6336C] mb-1">Q. 다음 문장을 영어로 써보세요</div>
-                     <p class="text-lg sm:text-xl font-black leading-snug">${escapeHtml(q.korean)}</p>
+                : `<div class="p-4 sm:p-5 rounded-2xl bg-zinc-50 border border-zinc-200 mb-4">
+                     <div class="text-xs font-bold text-indigo-600 mb-1">영작 문제</div>
+                     <p class="text-base sm:text-lg font-extrabold text-zinc-900 leading-snug">${escapeHtml(q.korean)}</p>
                    </div>`
           }
 
           <textarea id="answerInput" rows="3"
             oninput="window.appActions.onAnswerChange(this.value)"
             placeholder="여기에 영어 문장을 입력하세요..."
-            class="w-full p-3.5 rounded-2xl border-2.5 border-[#1E1B2E] focus:outline-none focus:ring-2 focus:ring-[#FF85B3] text-base mb-4">${escapeHtml(state.userAnswer)}</textarea>
+            class="w-full p-3.5 rounded-xl border border-zinc-300 focus:outline-none focus:border-indigo-500 text-sm sm:text-base mb-4">${escapeHtml(state.userAnswer)}</textarea>
 
           <div class="flex justify-end">
             <button onclick="window.appActions.submitAnswer()"
               ${state.submitting || !q || q.loading ? 'disabled' : ''}
-              class="neo-btn px-6 py-3 text-sm sm:text-base font-black bg-[#7CE0C3]">
-              ${state.submitting ? '채점 & 다음 문제 준비 중...' : '제출하고 다음 문제 보기 →'}
+              class="clean-btn px-5 py-2.5 text-sm font-bold bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700">
+              ${state.submitting ? '피드백 생성 중...' : '제출하고 다음 문제 →'}
             </button>
           </div>
         </div>
@@ -620,25 +622,25 @@
 
     function renderListeningMode(script, total) {
       return `
-        <div class="neo-card p-5 mb-5 bg-[#E8FAFF]">
+        <div class="clean-card p-4 sm:p-5 mb-4">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="flex flex-wrap items-center gap-2">
-              <button onclick="window.appActions.playAll(0)" class="neo-btn px-4 py-2 text-sm font-black bg-[#5CE1E6]">
-                ▶ 전체 듣기
+              <button onclick="window.appActions.playAll(0)" class="clean-btn px-4 py-2 text-xs sm:text-sm font-bold bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700">
+                전체 듣기
               </button>
-              <button onclick="window.appActions.stopAudio()" class="neo-btn px-3.5 py-2 text-sm font-bold bg-white">
-                ⏹ 정지
+              <button onclick="window.appActions.stopAudio()" class="clean-btn px-3.5 py-2 text-xs sm:text-sm font-bold bg-white text-zinc-700">
+                정지
               </button>
-              <button onclick="window.appActions.toggleBlind()" class="neo-btn px-3.5 py-2 text-sm font-bold ${state.blindMode ? 'bg-[#FFE66D]' : 'bg-white'}">
-                ${state.blindMode ? '🙈 자막 숨김 ON' : '👀 자막 보기 ON'}
+              <button onclick="window.appActions.toggleBlind()" class="clean-btn px-3.5 py-2 text-xs sm:text-sm font-bold ${state.blindMode ? 'bg-amber-50 border-amber-300 text-amber-800' : 'bg-white text-zinc-700'}">
+                ${state.blindMode ? '자막 숨김 ON' : '자막 보기'}
               </button>
             </div>
 
-            <div class="flex items-center gap-1.5 text-xs font-black">
-              <span>속도:</span>
+            <div class="flex items-center gap-1.5 text-xs font-bold text-zinc-600">
+              <span class="mr-1">속도</span>
               ${[0.85, 1.0, 1.15].map(r => `
                 <button onclick="window.appActions.setRate(${r})"
-                  class="neo-btn px-2.5 py-1 ${state.playbackRate === r ? 'bg-[#FF85B3]' : 'bg-white'}">
+                  class="clean-btn px-2.5 py-1 ${state.playbackRate === r ? 'bg-indigo-50 border-indigo-300 text-indigo-700' : 'bg-white text-zinc-600'}">
                   ${r}x
                 </button>
               `).join('')}
@@ -646,24 +648,24 @@
           </div>
         </div>
 
-        <div class="space-y-3">
+        <div class="space-y-2.5">
           ${script.sentences.map((sent, idx) => {
             const active = state.listeningIndex === idx;
             return `
               <div onclick="window.appActions.playSingle(${idx})"
-                class="neo-card p-4 cursor-pointer transition ${active ? 'bg-[#FFF3C4]' : 'bg-white hover:bg-[#FAFAFF]'}">
+                class="clean-card p-4 cursor-pointer transition ${active ? 'ring-2 ring-indigo-500 bg-indigo-50/40' : 'hover:bg-zinc-50/70'}">
                 <div class="flex items-start gap-3">
-                  <span class="neo-pill px-2.5 py-1 text-xs font-black shrink-0 ${active ? 'bg-[#FF85B3]' : 'bg-[#E3D7FF]'}">
+                  <span class="px-2.5 py-0.5 rounded-full text-xs font-bold shrink-0 ${active ? 'bg-indigo-600 text-white' : 'bg-zinc-100 text-zinc-700'}">
                     ${idx + 1}/${total}
                   </span>
                   <div class="flex-1">
                     ${
                       state.blindMode && !active
-                        ? `<p class="text-sm font-bold text-slate-400 italic">블라인드 모드 — 탭해서 문장 듣기</p>`
-                        : `<p class="text-base font-bold leading-relaxed">${escapeHtml(sent)}</p>`
+                        ? `<p class="text-sm font-medium text-zinc-400">블라인드 모드 — 탭해서 듣기</p>`
+                        : `<p class="text-sm sm:text-base font-semibold text-zinc-900 leading-relaxed">${escapeHtml(sent)}</p>`
                     }
                   </div>
-                  <span class="text-lg shrink-0">${active ? '🔊' : '▶️'}</span>
+                  <span class="text-xs font-bold shrink-0 ${active ? 'text-indigo-600' : 'text-zinc-400'}">${active ? '재생 중' : '듣기'}</span>
                 </div>
               </div>
             `;
@@ -676,40 +678,39 @@
       const dates = Object.keys(state.dailyLogs).sort((a, b) => b.localeCompare(a));
       if (!dates.length) {
         return `
-          <div class="neo-card p-8 text-center">
-            <div class="text-4xl mb-2">🗓️</div>
-            <h2 class="text-xl font-black mb-1">아직 일자별 학습 기록이 없어요</h2>
-            <p class="text-sm text-slate-600">대본을 선택해 영작을 제출하거나 리스닝을 재생하면 오늘 날짜로 자동 기록됩니다.</p>
+          <div class="clean-card p-8 text-center">
+            <h2 class="text-lg font-extrabold text-zinc-900 mb-1">아직 일자별 학습 기록이 없습니다.</h2>
+            <p class="text-sm text-zinc-500">대본을 선택해 영작을 제출하거나 리스닝을 재생하면 오늘 날짜로 자동 기록됩니다.</p>
           </div>
         `;
       }
 
       return `
         <div class="mb-5">
-          <h2 class="text-2xl font-black">일자별 학습 기록</h2>
-          <p class="text-sm text-slate-600">날짜별로 어떤 대본을 얼마나 학습했는지 한눈에 확인하세요.</p>
+          <h2 class="text-xl sm:text-2xl font-extrabold text-zinc-900">일자별 학습 기록</h2>
+          <p class="text-xs sm:text-sm text-zinc-500">날짜별로 학습한 대본과 영작·리스닝 횟수를 확인하세요.</p>
         </div>
         <div class="space-y-4">
           ${dates.map(date => {
             const log = state.dailyLogs[date];
             const scriptItems = Object.values(log.scripts || {});
             return `
-              <div class="neo-card p-5">
-                <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b-2 border-dashed border-slate-200">
-                  <div class="text-lg font-black">📆 ${date}</div>
-                  <div class="flex items-center gap-2 text-xs font-black">
-                    <span class="neo-pill px-3 py-1 bg-[#FFE66D]">✍️ 영작 ${log.writingCount || 0}문장</span>
-                    <span class="neo-pill px-3 py-1 bg-[#AEE6FF]">🎧 리스닝 ${log.listeningCount || 0}회</span>
+              <div class="clean-card p-5">
+                <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-zinc-100">
+                  <div class="text-base font-extrabold text-zinc-900">${date}</div>
+                  <div class="flex items-center gap-2 text-xs font-bold">
+                    <span class="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700">영작 ${log.writingCount || 0}문장</span>
+                    <span class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700">리스닝 ${log.listeningCount || 0}회</span>
                   </div>
                 </div>
                 <div class="space-y-2">
                   ${scriptItems.map(sc => `
-                    <div class="flex flex-wrap items-center justify-between gap-2 bg-[#FFFDF7] border-2 border-[#1E1B2E] rounded-xl px-3.5 py-2.5 text-sm">
+                    <div class="flex flex-wrap items-center justify-between gap-2 bg-zinc-50 border border-zinc-200/80 rounded-xl px-3.5 py-2.5 text-sm">
                       <div>
-                        <span class="font-black">${escapeHtml(sc.title)}</span>
-                        <span class="text-xs text-slate-500 ml-2">(${escapeHtml(sc.category || '일반')})</span>
+                        <span class="font-bold text-zinc-900">${escapeHtml(sc.title)}</span>
+                        <span class="text-xs text-zinc-500 ml-2">${escapeHtml(sc.category || '일반')}</span>
                       </div>
-                      <div class="text-xs font-bold text-slate-700">
+                      <div class="text-xs font-semibold text-zinc-600">
                         영작 ${sc.writing || 0}회 · 리스닝 ${sc.listening || 0}회
                       </div>
                     </div>
@@ -727,18 +728,25 @@
 
       if (state.showApiModal) {
         html += `
-          <div class="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
-            <div class="neo-card p-6 max-w-md w-full bg-white">
-              <h3 class="text-xl font-black mb-2">🔑 Gemini API 키 설정</h3>
-              <p class="text-xs text-slate-600 mb-3 leading-relaxed">
-                Google AI Studio에서 발급받은 API 키를 입력하면 내 브라우저(localStorage)에만 저장되어 영작 문제 출제와 피드백이 작동합니다.
+          <div class="fixed inset-0 bg-zinc-900/40 backdrop-blur-[1px] flex items-center justify-center p-4 z-50">
+            <div class="clean-card p-6 max-w-md w-full">
+              <h3 class="text-lg font-extrabold text-zinc-900 mb-1.5">Gemini API 설정</h3>
+              <p class="text-xs text-zinc-500 mb-4 leading-relaxed">
+                API 키는 내 브라우저(localStorage)에만 저장됩니다. 404 오류가 나면 모델명을 <span class="font-semibold text-zinc-700">gemini-2.0-flash</span> 등으로 변경해 저장해 보세요.
               </p>
+              <label class="block text-xs font-bold text-zinc-700 mb-1">Gemini API Key</label>
               <input id="apiKeyInput" type="password" value="${escapeHtml(state.apiKey)}"
                 placeholder="AIza..."
-                class="w-full p-3 rounded-xl border-2 border-[#1E1B2E] mb-4 text-sm" />
+                class="w-full p-2.5 rounded-xl border border-zinc-300 mb-3 text-sm focus:outline-none focus:border-indigo-500" />
+
+              <label class="block text-xs font-bold text-zinc-700 mb-1">모델명</label>
+              <input id="modelNameInput" type="text" value="${escapeHtml(state.modelName)}"
+                placeholder="gemini-2.0-flash"
+                class="w-full p-2.5 rounded-xl border border-zinc-300 mb-5 text-sm focus:outline-none focus:border-indigo-500" />
+
               <div class="flex justify-end gap-2">
-                <button onclick="window.appActions.closeModals()" class="neo-btn px-4 py-2 text-xs font-bold bg-white">취소</button>
-                <button onclick="window.appActions.saveApiKey()" class="neo-btn px-4 py-2 text-xs font-black bg-[#7CE0C3]">저장하기</button>
+                <button onclick="window.appActions.closeModals()" class="clean-btn px-4 py-2 text-xs font-bold bg-white text-zinc-700">취소</button>
+                <button onclick="window.appActions.saveApiKey()" class="clean-btn px-4 py-2 text-xs font-bold bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700">저장하기</button>
               </div>
             </div>
           </div>
@@ -746,28 +754,36 @@
       }
 
       if (state.showAddScriptModal) {
+        const isEdit = Boolean(state.editingScriptId);
+        const target = isEdit ? state.scripts.find(s => s.id === state.editingScriptId) : null;
+        const initTitle = target ? target.title : '';
+        const initCategory = target ? target.category : '';
+        const initBody = target ? target.sentences.join(' ') : '';
+
         html += `
-          <div class="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
-            <div class="neo-card p-6 max-w-xl w-full bg-white">
-              <h3 class="text-xl font-black mb-3">➕ 새 영어 대본 추가</h3>
+          <div class="fixed inset-0 bg-zinc-900/40 backdrop-blur-[1px] flex items-center justify-center p-4 z-50">
+            <div class="clean-card p-6 max-w-xl w-full">
+              <h3 class="text-lg font-extrabold text-zinc-900 mb-3">${isEdit ? '대본 수정' : '새 영어 대본 추가'}</h3>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
                 <div>
-                  <label class="block text-xs font-black mb-1">대본 제목</label>
-                  <input id="newTitle" type="text" placeholder="예: 미드 프렌즈 1화"
-                    class="w-full p-2.5 rounded-xl border-2 border-[#1E1B2E] text-sm" />
+                  <label class="block text-xs font-bold text-zinc-700 mb-1">대본 제목</label>
+                  <input id="scriptTitleInput" type="text" value="${escapeHtml(initTitle)}" placeholder="예: 미드 프렌즈 1화"
+                    class="w-full p-2.5 rounded-xl border border-zinc-300 text-sm focus:outline-none focus:border-indigo-500" />
                 </div>
                 <div>
-                  <label class="block text-xs font-black mb-1">카테고리</label>
-                  <input id="newCategory" type="text" placeholder="예: 드라마 · 회화"
-                    class="w-full p-2.5 rounded-xl border-2 border-[#1E1B2E] text-sm" />
+                  <label class="block text-xs font-bold text-zinc-700 mb-1">카테고리</label>
+                  <input id="scriptCategoryInput" type="text" value="${escapeHtml(initCategory)}" placeholder="예: 드라마 · 회화"
+                    class="w-full p-2.5 rounded-xl border border-zinc-300 text-sm focus:outline-none focus:border-indigo-500" />
                 </div>
               </div>
-              <label class="block text-xs font-black mb-1">영어 대본 전체 텍스트</label>
-              <textarea id="newBody" rows="6" placeholder="마침표(.), 물음표(?), 느낌표(!) 기준으로 문장이 자동 분리됩니다."
-                class="w-full p-3 rounded-xl border-2 border-[#1E1B2E] text-sm mb-4"></textarea>
+              <label class="block text-xs font-bold text-zinc-700 mb-1">영어 대본 전체 텍스트</label>
+              <textarea id="scriptBodyInput" rows="6" placeholder="마침표(.), 물음표(?), 느낌표(!) 기준으로 문장이 자동 분리됩니다."
+                class="w-full p-3 rounded-xl border border-zinc-300 text-sm mb-4 focus:outline-none focus:border-indigo-500">${escapeHtml(initBody)}</textarea>
               <div class="flex justify-end gap-2">
-                <button onclick="window.appActions.closeModals()" class="neo-btn px-4 py-2 text-xs font-bold bg-white">취소</button>
-                <button onclick="window.appActions.addNewScript()" class="neo-btn px-4 py-2 text-xs font-black bg-[#FF85B3]">라이브러리에 저장</button>
+                <button onclick="window.appActions.closeModals()" class="clean-btn px-4 py-2 text-xs font-bold bg-white text-zinc-700">취소</button>
+                <button onclick="window.appActions.saveScriptModal()" class="clean-btn px-4 py-2 text-xs font-bold bg-indigo-600 text-white border-indigo-600 hover:bg-indigo-700">
+                  ${isEdit ? '수정 내용 저장' : '라이브러리에 저장'}
+                </button>
               </div>
             </div>
           </div>
@@ -789,7 +805,7 @@
     function render() {
       const root = document.getElementById('app');
       const toastHtml = state.toast
-        ? `<div class="fixed bottom-5 right-5 z-50 neo-card px-4 py-3 bg-[#1E1B2E] text-white text-xs sm:text-sm font-bold">${escapeHtml(state.toast)}</div>`
+        ? `<div class="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl bg-zinc-900 text-white text-xs sm:text-sm font-semibold shadow-lg">${escapeHtml(state.toast)}</div>`
         : '';
 
       let bodyHtml = '';
@@ -816,29 +832,52 @@
         render();
       },
       openAddModal() {
+        state.editingScriptId = null;
         state.showAddScriptModal = true;
+        render();
+      },
+      openEditModal(scriptId) {
+        state.editingScriptId = scriptId;
+        state.showAddScriptModal = true;
+        render();
+      },
+      deleteScript(scriptId) {
+        const target = state.scripts.find(s => s.id === scriptId);
+        if (!target) return;
+        if (!confirm(`"${target.title}" 대본을 삭제할까요?`)) return;
+        if (state.activeScriptId === scriptId) {
+          stopAudio();
+          state.activeScriptId = null;
+          state.view = 'library';
+        }
+        state.scripts = state.scripts.filter(s => s.id !== scriptId);
+        saveScripts();
+        showToast(`"${target.title}" 대본이 삭제되었습니다.`);
         render();
       },
       closeModals() {
         state.showApiModal = false;
         state.showAddScriptModal = false;
+        state.editingScriptId = null;
         render();
       },
       saveApiKey() {
-        const input = document.getElementById('apiKeyInput');
-        const val = (input?.value || '').trim();
-        state.apiKey = val;
-        localStorage.setItem(STORAGE_KEYS.API_KEY, val);
+        const keyVal = (document.getElementById('apiKeyInput')?.value || '').trim();
+        const modelVal = ((document.getElementById('modelNameInput')?.value || '').trim() || 'gemini-2.0-flash').replace(/^models\//, '');
+        state.apiKey = keyVal;
+        state.modelName = modelVal;
+        localStorage.setItem(STORAGE_KEYS.API_KEY, keyVal);
+        localStorage.setItem(STORAGE_KEYS.MODEL_NAME, modelVal);
         state.showApiModal = false;
-        showToast('API 키가 저장되었습니다!');
+        showToast('API 설정이 저장되었습니다.');
         if (state.view === 'workspace' && state.mode === 'writing' && (!state.currentQuestion || state.currentQuestion.error)) {
           prepareQuestionForCurrentIndex();
         }
       },
-      addNewScript() {
-        const title = (document.getElementById('newTitle')?.value || '').trim();
-        const category = (document.getElementById('newCategory')?.value || '내 대본').trim();
-        const body = (document.getElementById('newBody')?.value || '').trim();
+      saveScriptModal() {
+        const title = (document.getElementById('scriptTitleInput')?.value || '').trim();
+        const category = ((document.getElementById('scriptCategoryInput')?.value || '').trim() || '내 대본');
+        const body = (document.getElementById('scriptBodyInput')?.value || '').trim();
         if (!title || !body) {
           showToast('대본 제목과 영어 본문을 모두 입력해 주세요.');
           return;
@@ -848,7 +887,26 @@
           showToast('문장을 분리할 수 없습니다. 영어 텍스트를 확인해 주세요.');
           return;
         }
-        const palette = ['#FF85B3', '#5CE1E6', '#FFE66D', '#C7F2E3', '#E3D7FF'];
+
+        if (state.editingScriptId) {
+          const existing = state.scripts.find(s => s.id === state.editingScriptId);
+          if (existing) {
+            existing.title = title;
+            existing.category = category;
+            existing.sentences = sentences;
+            if (existing.currentIndex > sentences.length) {
+              existing.currentIndex = sentences.length;
+            }
+            saveScripts();
+            state.showAddScriptModal = false;
+            state.editingScriptId = null;
+            showToast(`"${title}" 대본이 수정되었습니다.`);
+            render();
+            return;
+          }
+        }
+
+        const palette = ['#EC4899', '#0EA5E9', '#6366F1', '#10B981', '#F59E0B'];
         const newItem = {
           id: 'script-' + Date.now(),
           title,
@@ -861,7 +919,8 @@
         state.scripts.unshift(newItem);
         saveScripts();
         state.showAddScriptModal = false;
-        showToast(`"${title}" (${sentences.length}문장) 저장 완료!`);
+        state.editingScriptId = null;
+        showToast(`"${title}" (${sentences.length}문장) 저장 완료`);
         render();
       },
       openScript(id, mode) {
