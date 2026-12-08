@@ -447,12 +447,26 @@
       }
       try {
         const prompt = `다음 영어 문장에 오타나 띄어쓰기 오류가 있다면 문맥에 맞춰 자연스러운 원어민 대화체 영어로만 고치세요. 없으면 그대로 출력하세요. 한 줄만 출력.\n문장: ${rawSentence}`;
-        const fixed = await callGemini(prompt, 120);
-        const cleanFixed = fixed.replace(/^["']|["']$/g, '').trim() || rawSentence;
+        const timeoutPromise = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('speech-norm-timeout')), 1200)
+        );
+        const fixed = await Promise.race([callGemini(prompt, 100), timeoutPromise]);
+        const cleanFixed = String(fixed || '').replace(/^["']|["']$/g, '').trim() || rawSentence;
         state.correctedCache[rawSentence] = cleanFixed;
         return cleanFixed;
       } catch {
         return rawSentence;
+      }
+    }
+
+    function prefetchSpeechRange(script, startIdx, count = 2) {
+      if (!script) return;
+      const end = Math.min(script.sentences.length, startIdx + count);
+      for (let i = startIdx; i < end; i++) {
+        const sent = script.sentences[i];
+        if (sent && !state.correctedCache[sent]) {
+          normalizeSentenceForSpeech(sent).catch(() => {});
+        }
       }
     }
 
@@ -653,6 +667,7 @@
       state.isPlayingAll = false;
       state.listeningIndex = idx;
       recordDailyActivity(script, 'listening');
+      prefetchSpeechRange(script, idx + 1, 2);
       render();
       speakSentence(script.sentences[idx], state.playbackRate, () => {
         if (state.listeningIndex === idx && !state.isPlayingAll) {
@@ -671,6 +686,7 @@
       state.isPlayingAll = true;
       state.listeningIndex = startIdx;
       if (startIdx === 0) recordDailyActivity(script, 'listening');
+      prefetchSpeechRange(script, startIdx + 1, 2);
       render();
       speakSentence(script.sentences[startIdx], state.playbackRate, () => {
         if (state.isPlayingAll) {
@@ -1002,7 +1018,7 @@
               </button>
             </div>
             <span class="text-[11px] font-medium text-slate-500">
-              * 대본 오타 보정 및 남성/여자 톤 구분 적용
+              * 선로딩 및 대기 시간 상한 적용으로 빠른 문장 전환
             </span>
           </div>
         </div>
