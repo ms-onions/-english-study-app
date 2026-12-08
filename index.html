@@ -13,53 +13,47 @@
       font-family: 'Noto Sans KR', sans-serif;
       min-height: 100vh;
       color: #1E1B4B;
-      background:
-        radial-gradient(circle at 12% 15%, rgba(255, 182, 217, 0.45) 0%, transparent 42%),
-        radial-gradient(circle at 88% 12%, rgba(165, 180, 252, 0.45) 0%, transparent 44%),
-        radial-gradient(circle at 75% 85%, rgba(110, 231, 183, 0.35) 0%, transparent 45%),
-        linear-gradient(135deg, #F8FAFC 0%, #F3F0FF 50%, #FDF2F8 100%);
-      background-attachment: fixed;
+      background-color: #F5F3FF;
+      background-image:
+        radial-gradient(circle at 12% 15%, rgba(255, 182, 217, 0.42) 0%, transparent 42%),
+        radial-gradient(circle at 88% 12%, rgba(165, 180, 252, 0.42) 0%, transparent 44%),
+        radial-gradient(circle at 75% 85%, rgba(110, 231, 183, 0.32) 0%, transparent 45%);
     }
     .font-brand {
       font-family: 'Outfit', 'Noto Sans KR', sans-serif;
     }
     .glass-panel {
-      background: rgba(255, 255, 255, 0.78);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      border: 1px solid rgba(255, 255, 255, 0.9);
-      box-shadow: 0 10px 30px -8px rgba(79, 70, 229, 0.08), 0 2px 6px rgba(15, 23, 42, 0.03);
+      background: rgba(255, 255, 255, 0.9);
+      border: 1px solid #E2E8F0;
+      box-shadow: 0 10px 25px -8px rgba(79, 70, 229, 0.08);
       border-radius: 24px;
     }
     .bento-card {
-      background: rgba(255, 255, 255, 0.88);
-      backdrop-filter: blur(12px);
-      border: 1px solid rgba(226, 232, 240, 0.85);
-      box-shadow: 0 8px 24px -6px rgba(30, 27, 75, 0.06);
+      background: rgba(255, 255, 255, 0.95);
+      border: 1px solid #E2E8F0;
+      box-shadow: 0 8px 20px -6px rgba(30, 27, 75, 0.06);
       border-radius: 24px;
-      transition: transform 0.18s ease, box-shadow 0.18s ease;
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
     }
     .bento-card:hover {
       transform: translateY(-2px);
-      box-shadow: 0 14px 30px -8px rgba(99, 102, 241, 0.14);
+      box-shadow: 0 14px 28px -8px rgba(99, 102, 241, 0.14);
     }
     .grad-primary {
       background: linear-gradient(135deg, #6366F1 0%, #EC4899 100%);
       color: #FFFFFF;
-      box-shadow: 0 6px 18px -4px rgba(236, 72, 153, 0.42);
+      box-shadow: 0 6px 16px -4px rgba(236, 72, 153, 0.38);
     }
     .grad-primary:hover:not(:disabled) {
       filter: brightness(1.05);
-      transform: translateY(-1px);
     }
     .grad-mint {
       background: linear-gradient(135deg, #10B981 0%, #06B6D4 100%);
       color: #FFFFFF;
-      box-shadow: 0 6px 18px -4px rgba(6, 182, 212, 0.38);
+      box-shadow: 0 6px 16px -4px rgba(6, 182, 212, 0.35);
     }
     .grad-mint:hover:not(:disabled) {
       filter: brightness(1.05);
-      transform: translateY(-1px);
     }
     .soft-btn {
       border-radius: 14px;
@@ -75,11 +69,14 @@
   </style>
 </head>
 <body class="pb-16">
-  <div id="app" class="max-w-5xl mx-auto px-4 pt-6"></div>
+  <div id="app" class="max-w-5xl mx-auto px-4 pt-6">
+    <div class="glass-panel p-6 text-center text-sm font-semibold text-slate-600">
+      English Studio 로딩 중...
+    </div>
+  </div>
   <input id="importFileInput" type="file" accept="application/json,.json" class="hidden" onchange="window.appActions.handleImportFile(event)" />
 
   <script>
-    // 앱을 수정해도 대본/기록/API설정이 유지되도록 고정 키 사용 + 이전 버전 키 자동 마이그레이션
     const STORAGE_KEYS = {
       SCRIPTS: 'english_studio_persistent_scripts',
       DAILY_LOGS: 'english_studio_persistent_daily_logs',
@@ -131,6 +128,10 @@
       }
     ];
 
+    function cloneData(obj) {
+      return JSON.parse(JSON.stringify(obj));
+    }
+
     function getTodayStr() {
       const now = new Date();
       const y = now.getFullYear();
@@ -156,14 +157,18 @@
     }
 
     function readWithLegacyFallback(persistentKey, baseName) {
-      const direct = localStorage.getItem(persistentKey);
-      if (direct !== null) return direct;
-      for (const suffix of LEGACY_PREFIXES) {
-        const oldVal = localStorage.getItem(`${baseName}${suffix}`);
-        if (oldVal !== null) {
-          localStorage.setItem(persistentKey, oldVal);
-          return oldVal;
+      try {
+        const direct = localStorage.getItem(persistentKey);
+        if (direct !== null) return direct;
+        for (const suffix of LEGACY_PREFIXES) {
+          const oldVal = localStorage.getItem(`${baseName}${suffix}`);
+          if (oldVal !== null) {
+            localStorage.setItem(persistentKey, oldVal);
+            return oldVal;
+          }
         }
+      } catch {
+        return null;
       }
       return null;
     }
@@ -211,19 +216,21 @@
       const rawScripts = readWithLegacyFallback(STORAGE_KEYS.SCRIPTS, 'english_studio_scripts');
       if (rawScripts) {
         try {
-          state.scripts = JSON.parse(rawScripts);
+          const parsed = JSON.parse(rawScripts);
+          state.scripts = Array.isArray(parsed) ? parsed : cloneData(SAMPLE_SCRIPTS);
         } catch {
-          state.scripts = structuredClone(SAMPLE_SCRIPTS);
+          state.scripts = cloneData(SAMPLE_SCRIPTS);
         }
       } else {
-        state.scripts = structuredClone(SAMPLE_SCRIPTS);
+        state.scripts = cloneData(SAMPLE_SCRIPTS);
         saveScripts();
       }
 
       const rawLogs = readWithLegacyFallback(STORAGE_KEYS.DAILY_LOGS, 'english_studio_daily_logs');
       if (rawLogs) {
         try {
-          state.dailyLogs = JSON.parse(rawLogs);
+          const parsedLogs = JSON.parse(rawLogs);
+          state.dailyLogs = (parsedLogs && typeof parsedLogs === 'object') ? parsedLogs : {};
         } catch {
           state.dailyLogs = {};
         }
@@ -231,11 +238,15 @@
     }
 
     function saveScripts() {
-      localStorage.setItem(STORAGE_KEYS.SCRIPTS, JSON.stringify(state.scripts));
+      try {
+        localStorage.setItem(STORAGE_KEYS.SCRIPTS, JSON.stringify(state.scripts));
+      } catch {}
     }
 
     function saveDailyLogs() {
-      localStorage.setItem(STORAGE_KEYS.DAILY_LOGS, JSON.stringify(state.dailyLogs));
+      try {
+        localStorage.setItem(STORAGE_KEYS.DAILY_LOGS, JSON.stringify(state.dailyLogs));
+      } catch {}
     }
 
     function recordDailyActivity(script, type) {
@@ -293,7 +304,6 @@
       return text.trim();
     }
 
-    // 503 혼잡 시 자동 재시도 후 폴백 모델 시도
     async function callGemini(promptText) {
       const key = (state.apiKey || '').trim();
       if (!key) {
@@ -496,7 +506,6 @@
       const { voice, matchedExplicit } = pickVoiceByGender(state.voiceGender);
       if (voice) utter.voice = voice;
 
-      // 기기에 남성 음성이 없을 경우에도 여성 음성과 뚜렷하게 구분되도록 피치 조절
       if (state.voiceGender === 'male') {
         utter.pitch = matchedExplicit ? 0.92 : 0.68;
       } else {
@@ -575,7 +584,7 @@
               ES
             </div>
             <div>
-              <h1 class="font-brand text-xl sm:text-2xl font-extrabold tracking-tight bg-gradient-to-r from-indigo-950 via-indigo-700 to-pink-600 bg-clip-text text-transparent">
+              <h1 class="font-brand text-xl sm:text-2xl font-extrabold tracking-tight text-indigo-950">
                 English Studio
               </h1>
               <p class="text-xs font-medium text-slate-500">AI Script Writing &amp; Native Listening</p>
@@ -584,15 +593,15 @@
 
           <nav class="flex flex-wrap items-center gap-2">
             <button onclick="window.appActions.goLibrary()"
-              class="soft-btn px-4 py-2 text-xs sm:text-sm font-bold ${state.view === 'library' ? 'bg-indigo-600 text-white shadow-md shadow-indigo-500/25' : 'bg-white/80 text-slate-700 hover:bg-white'}">
+              class="soft-btn px-4 py-2 text-xs sm:text-sm font-bold ${state.view === 'library' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700 border border-slate-200'}">
               Library
             </button>
             <button onclick="window.appActions.goHistory()"
-              class="soft-btn px-4 py-2 text-xs sm:text-sm font-bold ${state.view === 'history' ? 'bg-indigo-600 text-white shadow-md shadow-indigo-500/25' : 'bg-white/80 text-slate-700 hover:bg-white'}">
+              class="soft-btn px-4 py-2 text-xs sm:text-sm font-bold ${state.view === 'history' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700 border border-slate-200'}">
               일자별 기록
             </button>
             <button onclick="window.appActions.openApiModal()"
-              class="soft-btn px-4 py-2 text-xs sm:text-sm font-bold border ${hasKey ? 'bg-emerald-50/90 border-emerald-200 text-emerald-700' : 'bg-amber-50/90 border-amber-200 text-amber-700'}">
+              class="soft-btn px-4 py-2 text-xs sm:text-sm font-bold border ${hasKey ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-amber-50 border-amber-200 text-amber-700'}">
               ${hasKey ? 'API 설정됨' : 'API 설정'}
             </button>
           </nav>
@@ -602,28 +611,28 @@
 
     function renderLibrary() {
       const themes = [
-        'from-pink-500/15 to-violet-500/15 text-pink-700',
-        'from-cyan-500/15 to-emerald-500/15 text-teal-700',
-        'from-indigo-500/15 to-blue-500/15 text-indigo-700',
-        'from-amber-500/15 to-rose-500/15 text-amber-800'
+        'bg-pink-100 text-pink-700',
+        'bg-cyan-100 text-teal-700',
+        'bg-indigo-100 text-indigo-700',
+        'bg-amber-100 text-amber-800'
       ];
 
       const cards = state.scripts.map((s, i) => {
         const total = s.sentences.length;
         const done = Math.min(s.currentIndex, total);
         const pct = total ? Math.round((done / total) * 100) : 0;
-        const themeClass = s.theme || themes[i % themes.length];
+        const badgeClass = themes[i % themes.length];
 
         return `
           <div class="bento-card p-5 sm:p-6 flex flex-col justify-between gap-5">
             <div>
               <div class="flex items-center justify-between gap-2 mb-3">
-                <span class="px-3 py-1 rounded-full text-xs font-bold bg-gradient-to-r ${themeClass}">
+                <span class="px-3 py-1 rounded-full text-xs font-bold ${badgeClass}">
                   ${escapeHtml(s.category || '일반')}
                 </span>
                 <div class="flex items-center gap-1.5">
                   <button onclick="window.appActions.openEditModal('${s.id}')"
-                    class="soft-btn px-2.5 py-1 text-xs font-semibold bg-slate-100/90 text-slate-700 hover:bg-slate-200/80">
+                    class="soft-btn px-2.5 py-1 text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">
                     수정
                   </button>
                   <button onclick="window.appActions.deleteScript('${s.id}')"
@@ -643,7 +652,7 @@
                 <span class="text-indigo-600">${done} / ${total} (${pct}%)</span>
               </div>
               <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                <div class="h-full rounded-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 transition-all" style="width:${pct}%"></div>
+                <div class="h-full rounded-full bg-indigo-600 transition-all" style="width:${pct}%"></div>
               </div>
             </div>
 
@@ -669,11 +678,11 @@
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button onclick="window.appActions.exportBackup()"
-              class="soft-btn px-3.5 py-2.5 text-xs sm:text-sm font-bold bg-white/90 text-slate-700 border border-slate-200 hover:bg-white">
+              class="soft-btn px-3.5 py-2.5 text-xs sm:text-sm font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50">
               백업(내보내기)
             </button>
             <button onclick="window.appActions.triggerImport()"
-              class="soft-btn px-3.5 py-2.5 text-xs sm:text-sm font-bold bg-white/90 text-slate-700 border border-slate-200 hover:bg-white">
+              class="soft-btn px-3.5 py-2.5 text-xs sm:text-sm font-bold bg-white text-slate-700 border border-slate-200 hover:bg-slate-50">
               복원(가져오기)
             </button>
             <button onclick="window.appActions.openAddModal()"
@@ -683,7 +692,7 @@
           </div>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-          ${cards || `<div class="glass-panel p-10 text-center col-span-2 text-sm font-medium text-slate-500">저장된 대본이 없습니다. [+ 새 대본 추가]로 첫 대본을 등록해 보세요.</div>`}
+          ${cards || `<div class="glass-panel p-10 text-center col-span-2 text-sm font-medium text-slate-500">저장된 대본이 없습니다. 우측 상단 [+ 새 대본 추가]로 첫 대본을 등록해 보세요.</div>`}
         </div>
       `;
     }
@@ -698,7 +707,7 @@
       return `
         <div class="glass-panel p-4 sm:p-5 mb-6 flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-3">
-            <button onclick="window.appActions.goLibrary()" class="soft-btn px-3.5 py-2 text-xs font-bold bg-white/90 text-slate-700 hover:bg-white border border-slate-200/80">
+            <button onclick="window.appActions.goLibrary()" class="soft-btn px-3.5 py-2 text-xs font-bold bg-white text-slate-700 hover:bg-slate-50 border border-slate-200">
               ← Library
             </button>
             <div>
@@ -707,13 +716,13 @@
             </div>
           </div>
 
-          <div class="flex items-center gap-2 bg-slate-100/80 p-1 rounded-2xl">
+          <div class="flex items-center gap-2 bg-slate-100 p-1 rounded-2xl">
             <button onclick="window.appActions.switchMode('writing')"
-              class="soft-btn px-4 py-2 text-xs sm:text-sm font-bold ${state.mode === 'writing' ? 'grad-primary' : 'text-slate-600 hover:text-slate-900'}">
+              class="soft-btn px-4 py-2 text-xs sm:text-sm font-bold ${state.mode === 'writing' ? 'grad-primary' : 'text-slate-600'}">
               Writing
             </button>
             <button onclick="window.appActions.switchMode('listening')"
-              class="soft-btn px-4 py-2 text-xs sm:text-sm font-bold ${state.mode === 'listening' ? 'grad-mint' : 'text-slate-600 hover:text-slate-900'}">
+              class="soft-btn px-4 py-2 text-xs sm:text-sm font-bold ${state.mode === 'listening' ? 'grad-mint' : 'text-slate-600'}">
               Listening
             </button>
           </div>
@@ -741,13 +750,13 @@
                     <span>${item.date}</span>
                   </div>
                   <p class="text-sm font-bold text-slate-900 mb-2.5">${escapeHtml(item.korean)}</p>
-                  <div class="text-xs bg-indigo-50/60 border border-indigo-100 rounded-xl p-3 mb-2">
+                  <div class="text-xs bg-indigo-50 border border-indigo-100 rounded-xl p-3 mb-2">
                     <span class="font-bold text-indigo-700">내 영작:</span> ${escapeHtml(item.userAnswer)}
                   </div>
-                  <div class="text-xs bg-emerald-50/60 border border-emerald-100 rounded-xl p-3 mb-2">
+                  <div class="text-xs bg-emerald-50 border border-emerald-100 rounded-xl p-3 mb-2">
                     <span class="font-bold text-emerald-700">원문:</span> ${escapeHtml(item.originalEnglish)}
                   </div>
-                  <div class="text-xs sm:text-sm bg-gradient-to-r from-amber-50/90 to-pink-50/70 border border-amber-200/70 rounded-xl p-3 text-slate-800 leading-relaxed">
+                  <div class="text-xs sm:text-sm bg-amber-50 border border-amber-200 rounded-xl p-3 text-slate-800 leading-relaxed">
                     <span class="font-bold text-pink-700">AI 피드백:</span> ${escapeHtml(item.feedback)}
                   </div>
                 </div>
@@ -775,7 +784,7 @@
         ${historyHtml}
         <div class="glass-panel p-5 sm:p-7">
           <div class="flex items-center justify-between mb-4">
-            <span class="px-3.5 py-1 rounded-full text-xs sm:text-sm font-extrabold bg-gradient-to-r from-indigo-500/15 to-pink-500/15 text-indigo-700">
+            <span class="px-3.5 py-1 rounded-full text-xs sm:text-sm font-extrabold bg-indigo-50 text-indigo-700">
               ${currentPosDisplay}/${total}
             </span>
             <span class="text-xs font-medium text-slate-500">한국어 문장을 영어로 작성해 주세요</span>
@@ -783,7 +792,7 @@
 
           ${
             !q || q.loading
-              ? `<div class="py-8 text-center text-sm font-semibold text-indigo-600 animate-pulse">다음 한국어 문제를 생성하는 중...</div>`
+              ? `<div class="py-8 text-center text-sm font-semibold text-indigo-600">다음 한국어 문제를 생성하는 중...</div>`
               : q.error
                 ? `<div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs sm:text-sm font-semibold text-rose-700 mb-4 space-y-2">
                      <div>${escapeHtml(q.error)}</div>
@@ -791,7 +800,7 @@
                        다시 시도
                      </button>
                    </div>`
-                : `<div class="p-5 rounded-2xl bg-gradient-to-br from-indigo-50/90 via-purple-50/70 to-pink-50/80 border border-indigo-100 mb-4">
+                : `<div class="p-5 rounded-2xl bg-indigo-50/70 border border-indigo-100 mb-4">
                      <div class="text-xs font-bold text-pink-600 mb-1.5">한국어 제시문</div>
                      <p class="text-lg sm:text-xl font-extrabold text-slate-900 leading-snug">${escapeHtml(q.korean)}</p>
                    </div>`
@@ -800,7 +809,7 @@
           <textarea id="answerInput" rows="3"
             oninput="window.appActions.onAnswerChange(this.value)"
             placeholder="여기에 영어 문장을 입력하세요..."
-            class="w-full p-4 rounded-2xl bg-white/90 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400 text-sm sm:text-base mb-4">${escapeHtml(state.userAnswer)}</textarea>
+            class="w-full p-4 rounded-2xl bg-white border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-400 text-sm sm:text-base mb-4">${escapeHtml(state.userAnswer)}</textarea>
 
           <div class="flex justify-end">
             <button onclick="window.appActions.submitAnswer()"
@@ -821,10 +830,10 @@
               <button onclick="window.appActions.playAll(0)" class="soft-btn grad-mint px-4 py-2 text-xs sm:text-sm font-bold">
                 전체 듣기
               </button>
-              <button onclick="window.appActions.stopAudio()" class="soft-btn px-3.5 py-2 text-xs sm:text-sm font-bold bg-white/90 text-slate-700 border border-slate-200">
+              <button onclick="window.appActions.stopAudio()" class="soft-btn px-3.5 py-2 text-xs sm:text-sm font-bold bg-white text-slate-700 border border-slate-200">
                 정지
               </button>
-              <button onclick="window.appActions.toggleBlind()" class="soft-btn px-3.5 py-2 text-xs sm:text-sm font-bold border ${state.blindMode ? 'bg-amber-100/90 border-amber-300 text-amber-900' : 'bg-white/90 border-slate-200 text-slate-700'}">
+              <button onclick="window.appActions.toggleBlind()" class="soft-btn px-3.5 py-2 text-xs sm:text-sm font-bold border ${state.blindMode ? 'bg-amber-100 border-amber-300 text-amber-900' : 'bg-white border-slate-200 text-slate-700'}">
                 ${state.blindMode ? '자막 숨김 ON' : '자막 보기'}
               </button>
             </div>
@@ -833,22 +842,22 @@
               <span class="mr-1">속도</span>
               ${[0.85, 1.0, 1.15].map(r => `
                 <button onclick="window.appActions.setRate(${r})"
-                  class="soft-btn px-2.5 py-1 ${state.playbackRate === r ? 'bg-indigo-600 text-white' : 'bg-white/90 text-slate-600 border border-slate-200'}">
+                  class="soft-btn px-2.5 py-1 ${state.playbackRate === r ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-200'}">
                   ${r}x
                 </button>
               `).join('')}
             </div>
           </div>
 
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200/70">
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200">
             <div class="flex items-center gap-2">
               <span class="text-xs font-bold text-slate-600">원어민 음성:</span>
               <button onclick="window.appActions.setVoiceGender('female')"
-                class="soft-btn px-3.5 py-1.5 text-xs font-bold ${state.voiceGender === 'female' ? 'bg-pink-500 text-white shadow-sm' : 'bg-white/90 text-slate-700 border border-slate-200'}">
+                class="soft-btn px-3.5 py-1.5 text-xs font-bold ${state.voiceGender === 'female' ? 'bg-pink-500 text-white' : 'bg-white text-slate-700 border border-slate-200'}">
                 여자 음성
               </button>
               <button onclick="window.appActions.setVoiceGender('male')"
-                class="soft-btn px-3.5 py-1.5 text-xs font-bold ${state.voiceGender === 'male' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white/90 text-slate-700 border border-slate-200'}">
+                class="soft-btn px-3.5 py-1.5 text-xs font-bold ${state.voiceGender === 'male' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700 border border-slate-200'}">
                 남자 음성
               </button>
             </div>
@@ -915,7 +924,7 @@
                 </div>
                 <div class="space-y-2">
                   ${scriptItems.map(sc => `
-                    <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50/80 rounded-xl px-4 py-2.5 text-sm">
+                    <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 rounded-xl px-4 py-2.5 text-sm">
                       <div>
                         <span class="font-bold text-slate-900">${escapeHtml(sc.title)}</span>
                         <span class="text-xs text-slate-500 ml-2">${escapeHtml(sc.category || '일반')}</span>
@@ -939,7 +948,7 @@
       if (state.showApiModal) {
         const isCustom = state.modalModelSelect === '__custom__';
         html += `
-          <div class="fixed inset-0 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div class="fixed inset-0 bg-slate-950/40 flex items-center justify-center p-4 z-50">
             <div class="glass-panel bg-white p-6 max-w-md w-full">
               <h3 class="text-lg font-extrabold text-slate-900 mb-1.5">Gemini API 설정</h3>
               <p class="text-xs text-slate-500 mb-4 leading-relaxed">
@@ -986,7 +995,7 @@
         const initBody = target ? target.sentences.join('\n') : '';
 
         html += `
-          <div class="fixed inset-0 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div class="fixed inset-0 bg-slate-950/40 flex items-center justify-center p-4 z-50">
             <div class="glass-panel bg-white p-6 max-w-xl w-full">
               <h3 class="text-lg font-extrabold text-slate-900 mb-3">${isEdit ? '대본 수정' : '새 영어 대본 추가'}</h3>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
@@ -1029,16 +1038,21 @@
 
     function render() {
       const root = document.getElementById('app');
-      const toastHtml = state.toast
-        ? `<div class="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl bg-slate-900/95 text-white text-xs sm:text-sm font-semibold shadow-xl">${escapeHtml(state.toast)}</div>`
-        : '';
+      if (!root) return;
+      try {
+        const toastHtml = state.toast
+          ? `<div class="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl bg-slate-900 text-white text-xs sm:text-sm font-semibold shadow-xl">${escapeHtml(state.toast)}</div>`
+          : '';
 
-      let bodyHtml = '';
-      if (state.view === 'library') bodyHtml = renderLibrary();
-      else if (state.view === 'workspace') bodyHtml = renderWorkspace();
-      else if (state.view === 'history') bodyHtml = renderHistoryView();
+        let bodyHtml = '';
+        if (state.view === 'library') bodyHtml = renderLibrary();
+        else if (state.view === 'workspace') bodyHtml = renderWorkspace();
+        else if (state.view === 'history') bodyHtml = renderHistoryView();
 
-      root.innerHTML = `${renderHeader()}${bodyHtml}${renderModals()}${toastHtml}`;
+        root.innerHTML = `${renderHeader()}${bodyHtml}${renderModals()}${toastHtml}`;
+      } catch (err) {
+        root.innerHTML = `<div class="glass-panel p-6 text-sm font-semibold text-rose-700">화면 렌더링 중 오류가 발생했습니다: ${escapeHtml(err.message)}</div>`;
+      }
     }
 
     window.appActions = {
@@ -1105,8 +1119,10 @@
         state.apiKey = keyVal;
         state.modelName = finalModel;
         state.correctedCache = {};
-        localStorage.setItem(STORAGE_KEYS.API_KEY, keyVal);
-        localStorage.setItem(STORAGE_KEYS.MODEL_NAME, finalModel);
+        try {
+          localStorage.setItem(STORAGE_KEYS.API_KEY, keyVal);
+          localStorage.setItem(STORAGE_KEYS.MODEL_NAME, finalModel);
+        } catch {}
         state.showApiModal = false;
         showToast(`저장 완료 (모델: ${finalModel})`);
         if (state.view === 'workspace' && state.mode === 'writing' && (!state.currentQuestion || state.currentQuestion.error)) {
@@ -1146,10 +1162,10 @@
         }
 
         const themes = [
-          'from-pink-500/15 to-violet-500/15 text-pink-700',
-          'from-cyan-500/15 to-emerald-500/15 text-teal-700',
-          'from-indigo-500/15 to-blue-500/15 text-indigo-700',
-          'from-amber-500/15 to-rose-500/15 text-amber-800'
+          'bg-pink-100 text-pink-700',
+          'bg-cyan-100 text-teal-700',
+          'bg-indigo-100 text-indigo-700',
+          'bg-amber-100 text-amber-800'
         ];
         const newItem = {
           id: 'script-' + Date.now(),
@@ -1165,4 +1181,124 @@
         state.showAddScriptModal = false;
         state.editingScriptId = null;
         showToast(`"${title}" (${sentences.length}문장) Library 저장 완료`);
-        
+        render();
+      },
+      openScript(id, mode) {
+        openScript(id, mode);
+      },
+      switchMode(mode) {
+        stopAudio();
+        state.mode = mode;
+        render();
+        if (mode === 'writing') {
+          prepareQuestionForCurrentIndex();
+        }
+      },
+      onAnswerChange(val) {
+        state.userAnswer = val;
+      },
+      submitAnswer() {
+        handleSubmitAnswer();
+      },
+      retryQuestion() {
+        prepareQuestionForCurrentIndex();
+      },
+      resetProgress(scriptId) {
+        const s = state.scripts.find(x => x.id === scriptId);
+        if (!s) return;
+        s.currentIndex = 0;
+        s.history = [];
+        saveScripts();
+        showToast('진도와 풀이 이력을 초기화했습니다.');
+        prepareQuestionForCurrentIndex();
+      },
+      playSingle(idx) {
+        playSingleSentence(idx);
+      },
+      playAll(idx) {
+        playAllFrom(idx);
+      },
+      stopAudio() {
+        stopAudio();
+      },
+      toggleBlind() {
+        state.blindMode = !state.blindMode;
+        render();
+      },
+      setRate(r) {
+        state.playbackRate = r;
+        render();
+      },
+      setVoiceGender(gender) {
+        state.voiceGender = gender;
+        try {
+          localStorage.setItem(STORAGE_KEYS.VOICE_GENDER, gender);
+        } catch {}
+        const { matchedExplicit } = pickVoiceByGender(gender);
+        const note = gender === 'male' && !matchedExplicit ? ' (기기 보이스 기준으로 피치 보정 적용)' : '';
+        showToast((gender === 'male' ? '남자 음성으로 변경되었습니다.' : '여자 음성으로 변경되었습니다.') + note);
+        render();
+      },
+      exportBackup() {
+        const payload = {
+          exportedAt: new Date().toISOString(),
+          scripts: state.scripts,
+          dailyLogs: state.dailyLogs
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `english-studio-backup-${getTodayStr()}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('대본과 학습 기록을 백업 파일로 저장했습니다.');
+      },
+      triggerImport() {
+        document.getElementById('importFileInput')?.click();
+      },
+      handleImportFile(event) {
+        const file = event.target?.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result || '{}'));
+            if (!Array.isArray(parsed.scripts)) {
+              showToast('올바른 백업 파일 형식이 아닙니다.');
+              return;
+            }
+            state.scripts = parsed.scripts;
+            if (parsed.dailyLogs && typeof parsed.dailyLogs === 'object') {
+              state.dailyLogs = { ...state.dailyLogs, ...parsed.dailyLogs };
+              saveDailyLogs();
+            }
+            saveScripts();
+            showToast(`대본 ${state.scripts.length}개를 복원했습니다.`);
+            render();
+          } catch {
+            showToast('백업 파일을 읽는 중 오류가 발생했습니다.');
+          } finally {
+            event.target.value = '';
+          }
+        };
+        reader.readAsText(file);
+      }
+    };
+
+    window.addEventListener('error', (e) => {
+      const root = document.getElementById('app');
+      if (root && !root.innerHTML.includes('English Studio')) {
+        root.innerHTML = `<div class="glass-panel p-6 text-sm font-semibold text-rose-700">스크립트 오류가 발생했습니다: ${escapeHtml(e.message || '알 수 없는 오류')}</div>`;
+      }
+    });
+
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.onvoiceschanged = () => {};
+    }
+
+    loadData();
+    render();
+  </script>
+</body>
+</html>
