@@ -95,7 +95,8 @@
       DAILY_LOGS: 'english_studio_persistent_daily_logs',
       API_KEY: 'english_studio_persistent_api_key',
       MODEL_NAME: 'english_studio_persistent_model_name',
-      VOICE_GENDER: 'english_studio_persistent_voice_gender'
+      VOICE_GENDER: 'english_studio_persistent_voice_gender',
+      UI_SESSION: 'english_studio_persistent_ui_session'
     };
 
     const LEGACY_PREFIXES = ['_v4', '_v3', '_v2', '_v1'];
@@ -214,6 +215,18 @@
       dropTargetIndex: null
     };
 
+    function saveUiSession() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.UI_SESSION, JSON.stringify({
+          view: state.view,
+          mode: state.mode,
+          activeScriptId: state.activeScriptId,
+          blindMode: state.blindMode,
+          playbackRate: state.playbackRate
+        }));
+      } catch {}
+    }
+
     const longPressDrag = {
       timer: null,
       active: false,
@@ -305,6 +318,33 @@
           state.dailyLogs = {};
         }
       }
+
+      try {
+        const rawSession = localStorage.getItem(STORAGE_KEYS.UI_SESSION);
+        if (rawSession) {
+          const sess = JSON.parse(rawSession);
+          if (sess && typeof sess === 'object') {
+            if (['library', 'workspace', 'history'].includes(sess.view)) {
+              state.view = sess.view;
+            }
+            if (['writing', 'listening'].includes(sess.mode)) {
+              state.mode = sess.mode;
+            }
+            if (typeof sess.blindMode === 'boolean') {
+              state.blindMode = sess.blindMode;
+            }
+            if ([0.85, 1.0, 1.15].includes(Number(sess.playbackRate))) {
+              state.playbackRate = Number(sess.playbackRate);
+            }
+            if (sess.activeScriptId && state.scripts.some(s => s.id === sess.activeScriptId)) {
+              state.activeScriptId = sess.activeScriptId;
+            } else if (state.view === 'workspace') {
+              state.view = 'library';
+              state.activeScriptId = null;
+            }
+          }
+        }
+      } catch {}
     }
 
     function saveScripts() {
@@ -438,24 +478,36 @@
         });
     }
 
+    function formatConversationalPacing(text) {
+      return String(text || '')
+        .replace(/,\s*/g, ', ')
+        .replace(/;\s*/g, '; ')
+        .replace(/([.!?])\s+/g, '$1 ')
+        .trim();
+    }
+
     async function normalizeSentenceForSpeech(rawSentence) {
       if (state.correctedCache[rawSentence]) {
         return state.correctedCache[rawSentence];
       }
       if (!(state.apiKey || '').trim()) {
-        return rawSentence;
+        const fallback = formatConversationalPacing(rawSentence);
+        state.correctedCache[rawSentence] = fallback;
+        return fallback;
       }
       try {
-        const prompt = `다음 영어 문장에 오타나 띄어쓰기 오류가 있다면 문맥에 맞춰 자연스러운 원어민 대화체 영어로만 고치세요. 없으면 그대로 출력하세요. 한 줄만 출력.\n문장: ${rawSentence}`;
+        const prompt = `다음 영어 대본 문장에 오타나 띄어쓰기 오류가 있다면 문맥에 맞춰 자연스러운 원어민 대화체 영어로 고치세요. 자연스러운 말투를 위해 필요시 쉼표(,)로 짧은 호흡만 표시하고, 원래 의미와 어조는 유지하세요. 설명이나 따옴표 없이 한 줄만 출력하세요.\n문장: ${rawSentence}`;
         const timeoutPromise = new Promise((_, reject) =>
           setTimeout(() => reject(new Error('speech-norm-timeout')), 1200)
         );
-        const fixed = await Promise.race([callGemini(prompt, 100), timeoutPromise]);
-        const cleanFixed = String(fixed || '').replace(/^["']|["']$/g, '').trim() || rawSentence;
+        const fixed = await Promise.race([callGemini(prompt, 110), timeoutPromise]);
+        const cleanFixed = formatConversationalPacing(String(fixed || '').replace(/^["']|["']$/g, '').trim() || rawSentence);
         state.correctedCache[rawSentence] = cleanFixed;
         return cleanFixed;
       } catch {
-        return rawSentence;
+        const fallback = formatConversationalPacing(rawSentence);
+        state.correctedCache[rawSentence] = fallback;
+        return fallback;
       }
     }
 
@@ -593,29 +645,36 @@
       const enVoices = voices.filter(v => /^en(-|_|$)/i.test(v.lang));
       const pool = enVoices.length ? enVoices : voices;
 
-      const maleNames = /daniel|alex|fred|arthur|oliver|thomas|ryan|guy|christopher|david|mark|aaron|jorge|diego|lee|rishi|male/i;
-      const femaleNames = /samantha|victoria|karen|moira|tessa|fiona|ava|allison|susan|aria|jenny|zira|hazel|serena|martha|female/i;
-      const naturalBoost = /natural|neural|online|enhanced|premium|google|siri/i;
+      // 자연스럽고 귀가 덜 피곤한 보이스 우선 순위
+      const maleNames = /daniel|oliver|thomas|ryan|guy|christopher|arthur|alex|fred|david|mark|aaron|jorge|diego|lee|rishi|male/i;
+      const femaleNames = /samantha|ava|allison|victoria|karen|moira|tessa|fiona|susan|aria|jenny|zira|hazel|serena|martha|female/i;
+      const smoothHints = /natural|neural|online|enhanced|premium|siri|google/i;
+      const roboticHints = /espeak|festival|mbrola|compact/i;
 
       const scoreVoice = (v) => {
         let score = 0;
-        if (/en-US/i.test(v.lang)) score += 10;
+        if (/en-US/i.test(v.lang)) score += 12;
+        else if (/en-GB|en-AU/i.test(v.lang)) score += 9;
         else if (/^en/i.test(v.lang)) score += 5;
-        if (naturalBoost.test(v.name)) score += 6;
+
+        if (smoothHints.test(v.name)) score += 10;
+        if (roboticHints.test(v.name)) score -= 20;
+        if (v.localService) score += 2;
+
         if (gender === 'male') {
-          if (maleNames.test(v.name)) score += 25;
-          if (femaleNames.test(v.name)) score -= 25;
+          if (maleNames.test(v.name)) score += 28;
+          if (femaleNames.test(v.name)) score -= 28;
         } else {
-          if (femaleNames.test(v.name)) score += 25;
-          if (maleNames.test(v.name)) score -= 25;
+          if (femaleNames.test(v.name)) score += 28;
+          if (maleNames.test(v.name)) score -= 28;
         }
         return score;
       };
 
       const sorted = [...pool].sort((a, b) => scoreVoice(b) - scoreVoice(a));
       const best = sorted[0] || null;
-      const matchedExplicit = best && (
-        gender === 'male' ? maleNames.test(best.name) : femaleNames.test(best.name)
+      const matchedExplicit = Boolean(
+        best && (gender === 'male' ? maleNames.test(best.name) : femaleNames.test(best.name))
       );
       return { voice: best, matchedExplicit };
     }
@@ -630,15 +689,17 @@
       const spokenText = await normalizeSentenceForSpeech(rawText);
       const utter = new SpeechSynthesisUtterance(spokenText);
       utter.lang = 'en-US';
+      // 사용자가 선택한 속도(playbackRate)를 그대로 유지
       utter.rate = rate;
 
       const { voice, matchedExplicit } = pickVoiceByGender(state.voiceGender);
       if (voice) utter.voice = voice;
 
+      // 여자 음성은 하이톤 피로도를 줄이고, 남자 음성은 기계음 왜곡을 줄인 자연스러운 톤 설정
       if (state.voiceGender === 'male') {
-        utter.pitch = matchedExplicit ? 0.92 : 0.68;
+        utter.pitch = matchedExplicit ? 0.96 : 0.86;
       } else {
-        utter.pitch = matchedExplicit ? 1.08 : 1.15;
+        utter.pitch = matchedExplicit ? 0.99 : 0.96;
       }
 
       utter.onend = () => {
@@ -704,6 +765,7 @@
       state.activeScriptId = scriptId;
       state.mode = mode;
       state.view = 'workspace';
+      saveUiSession();
       render();
       if (mode === 'writing') {
         prepareQuestionForCurrentIndex();
@@ -1018,7 +1080,7 @@
               </button>
             </div>
             <span class="text-[11px] font-medium text-slate-500">
-              * 선로딩 및 대기 시간 상한 적용으로 빠른 문장 전환
+              * 선택 배속 유지 · 부드러운 톤 보정 적용
             </span>
           </div>
         </div>
@@ -1289,11 +1351,13 @@
       goLibrary() {
         stopAudio();
         state.view = 'library';
+        saveUiSession();
         render();
       },
       goHistory() {
         stopAudio();
         state.view = 'history';
+        saveUiSession();
         render();
       },
       openApiModal() {
@@ -1328,6 +1392,7 @@
           stopAudio();
           state.activeScriptId = null;
           state.view = 'library';
+          saveUiSession();
         }
         state.scripts = state.scripts.filter(s => s.id !== scriptId);
         saveScripts();
@@ -1413,6 +1478,7 @@
       switchMode(mode) {
         stopAudio();
         state.mode = mode;
+        saveUiSession();
         render();
         if (mode === 'writing') {
           prepareQuestionForCurrentIndex();
@@ -1447,10 +1513,12 @@
       },
       toggleBlind() {
         state.blindMode = !state.blindMode;
+        saveUiSession();
         render();
       },
       setRate(r) {
         state.playbackRate = r;
+        saveUiSession();
         render();
       },
       setVoiceGender(gender) {
@@ -1459,7 +1527,7 @@
           localStorage.setItem(STORAGE_KEYS.VOICE_GENDER, gender);
         } catch {}
         const { matchedExplicit } = pickVoiceByGender(gender);
-        const note = gender === 'male' && !matchedExplicit ? ' (기기 보이스 기준으로 피치 보정 적용)' : '';
+        const note = gender === 'male' && !matchedExplicit ? ' (기기 기본 음성 보정 적용)' : '';
         showToast((gender === 'male' ? '남자 음성으로 변경되었습니다.' : '여자 음성으로 변경되었습니다.') + note);
         render();
       },
@@ -1526,6 +1594,9 @@
 
     loadData();
     render();
+    if (state.view === 'workspace' && state.mode === 'writing' && getActiveScript()) {
+      prepareQuestionForCurrentIndex();
+    }
   </script>
 </body>
 </html>
