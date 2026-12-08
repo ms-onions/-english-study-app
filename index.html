@@ -89,11 +89,21 @@
       return `${y}-${m}-${d}`;
     }
 
+    // 줄바꿈(\n)과 문장 종결 부호(., ?, !) 모두를 기준으로 문장 분리
     function splitSentences(text) {
-      const cleaned = text.replace(/\s+/g, ' ').trim();
-      if (!cleaned) return [];
-      const matches = cleaned.match(/[^.!?]+(?:[.!?]+|$)/g) || [];
-      return matches.map(s => s.trim()).filter(Boolean);
+      if (!text || !text.trim()) return [];
+      const lines = text.split(/\r?\n/);
+      const result = [];
+      for (const rawLine of lines) {
+        const line = rawLine.replace(/\s+/g, ' ').trim();
+        if (!line) continue;
+        const matches = line.match(/[^.!?]+(?:[.!?]+["'”’)\]]*|$)/g) || [];
+        for (const m of matches) {
+          const s = m.trim();
+          if (s) result.push(s);
+        }
+      }
+      return result;
     }
 
     let state = {
@@ -758,7 +768,7 @@
         const target = isEdit ? state.scripts.find(s => s.id === state.editingScriptId) : null;
         const initTitle = target ? target.title : '';
         const initCategory = target ? target.category : '';
-        const initBody = target ? target.sentences.join(' ') : '';
+        const initBody = target ? target.sentences.join('\n') : '';
 
         html += `
           <div class="fixed inset-0 bg-zinc-900/40 backdrop-blur-[1px] flex items-center justify-center p-4 z-50">
@@ -777,7 +787,7 @@
                 </div>
               </div>
               <label class="block text-xs font-bold text-zinc-700 mb-1">영어 대본 전체 텍스트</label>
-              <textarea id="scriptBodyInput" rows="6" placeholder="마침표(.), 물음표(?), 느낌표(!) 기준으로 문장이 자동 분리됩니다."
+              <textarea id="scriptBodyInput" rows="6" placeholder="줄바꿈(엔터) 또는 마침표(.), 물음표(?), 느낌표(!) 기준으로 문장이 자동 분리됩니다."
                 class="w-full p-3 rounded-xl border border-zinc-300 text-sm mb-4 focus:outline-none focus:border-indigo-500">${escapeHtml(initBody)}</textarea>
               <div class="flex justify-end gap-2">
                 <button onclick="window.appActions.closeModals()" class="clean-btn px-4 py-2 text-xs font-bold bg-white text-zinc-700">취소</button>
@@ -900,7 +910,7 @@
             saveScripts();
             state.showAddScriptModal = false;
             state.editingScriptId = null;
-            showToast(`"${title}" 대본이 수정되었습니다.`);
+            showToast(`"${title}" (${sentences.length}문장) 수정되었습니다.`);
             render();
             return;
           }
