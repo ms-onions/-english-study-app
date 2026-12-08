@@ -76,20 +76,24 @@
 </head>
 <body class="pb-16">
   <div id="app" class="max-w-5xl mx-auto px-4 pt-6"></div>
+  <input id="importFileInput" type="file" accept="application/json,.json" class="hidden" onchange="window.appActions.handleImportFile(event)" />
 
   <script>
+    // 앱을 수정해도 대본/기록/API설정이 유지되도록 고정 키 사용 + 이전 버전 키 자동 마이그레이션
     const STORAGE_KEYS = {
-      SCRIPTS: 'english_studio_scripts_v4',
-      DAILY_LOGS: 'english_studio_daily_logs_v4',
-      API_KEY: 'english_studio_gemini_api_key_v4',
-      MODEL_NAME: 'english_studio_gemini_model_v4',
-      VOICE_GENDER: 'english_studio_voice_gender_v4'
+      SCRIPTS: 'english_studio_persistent_scripts',
+      DAILY_LOGS: 'english_studio_persistent_daily_logs',
+      API_KEY: 'english_studio_persistent_api_key',
+      MODEL_NAME: 'english_studio_persistent_model_name',
+      VOICE_GENDER: 'english_studio_persistent_voice_gender'
     };
+
+    const LEGACY_PREFIXES = ['_v4', '_v3', '_v2', '_v1'];
 
     const MODEL_PRESETS = [
       { value: 'gemini-4-hydrogen', label: 'gemini-4-hydrogen (기본 추천)' },
       { value: 'gemini-3.8-flash', label: 'gemini-3.8-flash (빠른 응답)' },
-      { value: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (경량/무료 티어)' },
+      { value: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite (경량/혼잡 회피)' },
       { value: 'gemini-2.5-flash', label: 'gemini-2.5-flash' },
       { value: '__custom__', label: '직접 입력 (Custom)' }
     ];
@@ -135,7 +139,6 @@
       return `${y}-${m}-${d}`;
     }
 
-    // 줄바꿈(\n)과 문장 종결 부호(., ?, !) 모두를 기준으로 문장 분리
     function splitSentences(text) {
       if (!text || !text.trim()) return [];
       const lines = text.split(/\r?\n/);
@@ -152,9 +155,22 @@
       return result;
     }
 
+    function readWithLegacyFallback(persistentKey, baseName) {
+      const direct = localStorage.getItem(persistentKey);
+      if (direct !== null) return direct;
+      for (const suffix of LEGACY_PREFIXES) {
+        const oldVal = localStorage.getItem(`${baseName}${suffix}`);
+        if (oldVal !== null) {
+          localStorage.setItem(persistentKey, oldVal);
+          return oldVal;
+        }
+      }
+      return null;
+    }
+
     let state = {
-      view: 'library', // 'library' | 'workspace' | 'history'
-      mode: 'writing', // 'writing' | 'listening'
+      view: 'library',
+      mode: 'writing',
       activeScriptId: null,
       scripts: [],
       dailyLogs: {},
@@ -184,15 +200,15 @@
       window.__toastTimer = setTimeout(() => {
         state.toast = '';
         render();
-      }, 2800);
+      }, 3000);
     }
 
     function loadData() {
-      state.apiKey = localStorage.getItem(STORAGE_KEYS.API_KEY) || '';
-      state.modelName = localStorage.getItem(STORAGE_KEYS.MODEL_NAME) || 'gemini-4-hydrogen';
-      state.voiceGender = localStorage.getItem(STORAGE_KEYS.VOICE_GENDER) || 'female';
+      state.apiKey = readWithLegacyFallback(STORAGE_KEYS.API_KEY, 'english_studio_gemini_api_key') || '';
+      state.modelName = readWithLegacyFallback(STORAGE_KEYS.MODEL_NAME, 'english_studio_gemini_model') || 'gemini-4-hydrogen';
+      state.voiceGender = readWithLegacyFallback(STORAGE_KEYS.VOICE_GENDER, 'english_studio_voice_gender') || 'female';
 
-      const rawScripts = localStorage.getItem(STORAGE_KEYS.SCRIPTS);
+      const rawScripts = readWithLegacyFallback(STORAGE_KEYS.SCRIPTS, 'english_studio_scripts');
       if (rawScripts) {
         try {
           state.scripts = JSON.parse(rawScripts);
@@ -204,7 +220,7 @@
         saveScripts();
       }
 
-      const rawLogs = localStorage.getItem(STORAGE_KEYS.DAILY_LOGS);
+      const rawLogs = readWithLegacyFallback(STORAGE_KEYS.DAILY_LOGS, 'english_studio_daily_logs');
       if (rawLogs) {
         try {
           state.dailyLogs = JSON.parse(rawLogs);
@@ -253,14 +269,11 @@
       return state.scripts.find(s => s.id === state.activeScriptId) || null;
     }
 
-    async function callGemini(promptText) {
-      const key = (state.apiKey || '').trim();
-      if (!key) {
-        window.appActions.openApiModal();
-        throw new Error('먼저 상단의 [API 설정]에서 Gemini API 키를 입력해 주세요.');
-      }
-      const model = (state.modelName || 'gemini-4-hydrogen').trim().replace(/^models\//, '');
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+    const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+    async function requestModelGenerate(model, key, promptText) {
+      const cleanModel = model.trim().replace(/^models\//, '');
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(key)}`;
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -270,7 +283,9 @@
       });
       if (!res.ok) {
         const errText = await res.text();
-        throw new Error(`Gemini API 오류 (${res.status}): ${errText.slice(0, 140)}`);
+        const err = new Error(`Gemini API 오류 (${res.status}): ${errText.slice(0, 140)}`);
+        err.status = res.status;
+        throw err;
       }
       const data = await res.json();
       const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
@@ -278,7 +293,42 @@
       return text.trim();
     }
 
-    // 대본 오타를 문맥에 맞게 자연스럽게 교정 (음성 발화용)
+    // 503 혼잡 시 자동 재시도 후 폴백 모델 시도
+    async function callGemini(promptText) {
+      const key = (state.apiKey || '').trim();
+      if (!key) {
+        window.appActions.openApiModal();
+        throw new Error('먼저 상단의 [API 설정]에서 Gemini API 키를 입력해 주세요.');
+      }
+
+      const primary = (state.modelName || 'gemini-4-hydrogen').trim().replace(/^models\//, '');
+      const fallbackCandidates = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-flash'].filter(m => m !== primary);
+
+      let lastErr = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          return await requestModelGenerate(primary, key, promptText);
+        } catch (err) {
+          lastErr = err;
+          if (err.status === 503 || err.status === 429) {
+            await sleep(900 * (attempt + 1));
+            continue;
+          }
+          throw err;
+        }
+      }
+
+      for (const fbModel of fallbackCandidates) {
+        try {
+          return await requestModelGenerate(fbModel, key, promptText);
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+
+      throw lastErr || new Error('요청 처리에 실패했습니다.');
+    }
+
     async function normalizeSentenceForSpeech(rawSentence) {
       if (state.correctedCache[rawSentence]) {
         return state.correctedCache[rawSentence];
@@ -399,34 +449,36 @@
       }
     }
 
-    function pickNaturalVoice(gender = 'female') {
+    function pickVoiceByGender(gender = 'female') {
       const voices = ('speechSynthesis' in window) ? window.speechSynthesis.getVoices() : [];
       const enVoices = voices.filter(v => /^en(-|_|$)/i.test(v.lang));
       const pool = enVoices.length ? enVoices : voices;
 
-      const femaleHints = /samantha|victoria|karen|moira|tessa|fiona|ava|allison|susan|aria|jenny|zira|google us english|natural.*female|female/i;
-      const maleHints = /daniel|alex|fred|arthur|oliver|thomas|ryan|guy|christopher|david|mark|natural.*male|male/i;
-      const naturalHints = /natural|neural|online|enhanced|premium|google|siri/i;
+      const maleNames = /daniel|alex|fred|arthur|oliver|thomas|ryan|guy|christopher|david|mark|aaron|jorge|diego|lee|rishi|male/i;
+      const femaleNames = /samantha|victoria|karen|moira|tessa|fiona|ava|allison|susan|aria|jenny|zira|hazel|serena|martha|female/i;
+      const naturalBoost = /natural|neural|online|enhanced|premium|google|siri/i;
 
-      const preferredList = gender === 'male'
-        ? [
-            v => maleHints.test(v.name) && naturalHints.test(v.name) && /en-US/i.test(v.lang),
-            v => maleHints.test(v.name) && /^en/i.test(v.lang),
-            v => /en-US/i.test(v.lang),
-            v => true
-          ]
-        : [
-            v => femaleHints.test(v.name) && naturalHints.test(v.name) && /en-US/i.test(v.lang),
-            v => femaleHints.test(v.name) && /^en/i.test(v.lang),
-            v => /en-US/i.test(v.lang),
-            v => true
-          ];
+      const scoreVoice = (v) => {
+        let score = 0;
+        if (/en-US/i.test(v.lang)) score += 10;
+        else if (/^en/i.test(v.lang)) score += 5;
+        if (naturalBoost.test(v.name)) score += 6;
+        if (gender === 'male') {
+          if (maleNames.test(v.name)) score += 25;
+          if (femaleNames.test(v.name)) score -= 25;
+        } else {
+          if (femaleNames.test(v.name)) score += 25;
+          if (maleNames.test(v.name)) score -= 25;
+        }
+        return score;
+      };
 
-      for (const pred of preferredList) {
-        const found = pool.find(pred);
-        if (found) return found;
-      }
-      return null;
+      const sorted = [...pool].sort((a, b) => scoreVoice(b) - scoreVoice(a));
+      const best = sorted[0] || null;
+      const matchedExplicit = best && (
+        gender === 'male' ? maleNames.test(best.name) : femaleNames.test(best.name)
+      );
+      return { voice: best, matchedExplicit };
     }
 
     async function speakSentence(rawText, rate = 1.0, onEnd = null) {
@@ -440,10 +492,16 @@
       const utter = new SpeechSynthesisUtterance(spokenText);
       utter.lang = 'en-US';
       utter.rate = rate;
-      utter.pitch = state.voiceGender === 'male' ? 0.94 : 1.05;
 
-      const voice = pickNaturalVoice(state.voiceGender);
+      const { voice, matchedExplicit } = pickVoiceByGender(state.voiceGender);
       if (voice) utter.voice = voice;
+
+      // 기기에 남성 음성이 없을 경우에도 여성 음성과 뚜렷하게 구분되도록 피치 조절
+      if (state.voiceGender === 'male') {
+        utter.pitch = matchedExplicit ? 0.92 : 0.68;
+      } else {
+        utter.pitch = matchedExplicit ? 1.08 : 1.15;
+      }
 
       utter.onend = () => {
         if (onEnd) onEnd();
@@ -607,15 +665,25 @@
         <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div>
             <h2 class="font-brand text-2xl sm:text-3xl font-extrabold text-slate-900">Library</h2>
-            <p class="text-xs sm:text-sm text-slate-500">대본을 추가·수정·삭제하고 Writing 또는 Listening을 시작하세요.</p>
+            <p class="text-xs sm:text-sm text-slate-500">저장된 대본은 브라우저에 유지되며, 파일 백업으로 안전하게 보관할 수 있습니다.</p>
           </div>
-          <button onclick="window.appActions.openAddModal()"
-            class="soft-btn grad-primary px-4 py-2.5 text-xs sm:text-sm font-bold">
-            + 새 대본 추가
-          </button>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="window.appActions.exportBackup()"
+              class="soft-btn px-3.5 py-2.5 text-xs sm:text-sm font-bold bg-white/90 text-slate-700 border border-slate-200 hover:bg-white">
+              백업(내보내기)
+            </button>
+            <button onclick="window.appActions.triggerImport()"
+              class="soft-btn px-3.5 py-2.5 text-xs sm:text-sm font-bold bg-white/90 text-slate-700 border border-slate-200 hover:bg-white">
+              복원(가져오기)
+            </button>
+            <button onclick="window.appActions.openAddModal()"
+              class="soft-btn grad-primary px-4 py-2.5 text-xs sm:text-sm font-bold">
+              + 새 대본 추가
+            </button>
+          </div>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-          ${cards || `<div class="glass-panel p-10 text-center col-span-2 text-sm font-medium text-slate-500">저장된 대본이 없습니다. 우측 상단 [+ 새 대본 추가]로 첫 대본을 등록해 보세요.</div>`}
+          ${cards || `<div class="glass-panel p-10 text-center col-span-2 text-sm font-medium text-slate-500">저장된 대본이 없습니다. [+ 새 대본 추가]로 첫 대본을 등록해 보세요.</div>`}
         </div>
       `;
     }
@@ -717,8 +785,11 @@
             !q || q.loading
               ? `<div class="py-8 text-center text-sm font-semibold text-indigo-600 animate-pulse">다음 한국어 문제를 생성하는 중...</div>`
               : q.error
-                ? `<div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs sm:text-sm font-semibold text-rose-700 mb-4">
-                     ${escapeHtml(q.error)}
+                ? `<div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-xs sm:text-sm font-semibold text-rose-700 mb-4 space-y-2">
+                     <div>${escapeHtml(q.error)}</div>
+                     <button onclick="window.appActions.retryQuestion()" class="soft-btn px-3 py-1.5 text-xs font-bold bg-white text-rose-700 border border-rose-300">
+                       다시 시도
+                     </button>
                    </div>`
                 : `<div class="p-5 rounded-2xl bg-gradient-to-br from-indigo-50/90 via-purple-50/70 to-pink-50/80 border border-indigo-100 mb-4">
                      <div class="text-xs font-bold text-pink-600 mb-1.5">한국어 제시문</div>
@@ -782,7 +853,7 @@
               </button>
             </div>
             <span class="text-[11px] font-medium text-slate-500">
-              * 대본 오타는 문맥에 맞춰 자연스럽게 보정해 발음합니다
+              * 대본 오타 보정 및 남성/여자 톤 구분 적용
             </span>
           </div>
         </div>
@@ -872,7 +943,7 @@
             <div class="glass-panel bg-white p-6 max-w-md w-full">
               <h3 class="text-lg font-extrabold text-slate-900 mb-1.5">Gemini API 설정</h3>
               <p class="text-xs text-slate-500 mb-4 leading-relaxed">
-                API 키는 현재 브라우저(localStorage)에 자동 저장되어 재접속 시 다시 입력하지 않아도 됩니다.
+                503 혼잡 오류가 뜰 때는 잠시 후 재시도하거나 다른 모델을 선택해 보세요.
               </p>
 
               <label class="block text-xs font-bold text-slate-700 mb-1">Gemini API Key</label>
@@ -1094,65 +1165,4 @@
         state.showAddScriptModal = false;
         state.editingScriptId = null;
         showToast(`"${title}" (${sentences.length}문장) Library 저장 완료`);
-        render();
-      },
-      openScript(id, mode) {
-        openScript(id, mode);
-      },
-      switchMode(mode) {
-        stopAudio();
-        state.mode = mode;
-        render();
-        if (mode === 'writing') {
-          prepareQuestionForCurrentIndex();
-        }
-      },
-      onAnswerChange(val) {
-        state.userAnswer = val;
-      },
-      submitAnswer() {
-        handleSubmitAnswer();
-      },
-      resetProgress(scriptId) {
-        const s = state.scripts.find(x => x.id === scriptId);
-        if (!s) return;
-        s.currentIndex = 0;
-        s.history = [];
-        saveScripts();
-        showToast('진도와 풀이 이력을 초기화했습니다.');
-        prepareQuestionForCurrentIndex();
-      },
-      playSingle(idx) {
-        playSingleSentence(idx);
-      },
-      playAll(idx) {
-        playAllFrom(idx);
-      },
-      stopAudio() {
-        stopAudio();
-      },
-      toggleBlind() {
-        state.blindMode = !state.blindMode;
-        render();
-      },
-      setRate(r) {
-        state.playbackRate = r;
-        render();
-      },
-      setVoiceGender(gender) {
-        state.voiceGender = gender;
-        localStorage.setItem(STORAGE_KEYS.VOICE_GENDER, gender);
-        showToast(gender === 'male' ? '남자 음성으로 변경되었습니다.' : '여자 음성으로 변경되었습니다.');
-        render();
-      }
-    };
-
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.onvoiceschanged = () => {};
-    }
-
-    loadData();
-    render();
-  </script>
-</body>
-</html>
+        
