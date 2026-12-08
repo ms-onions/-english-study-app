@@ -33,11 +33,24 @@
       border: 1px solid #E2E8F0;
       box-shadow: 0 8px 20px -6px rgba(30, 27, 75, 0.06);
       border-radius: 24px;
-      transition: transform 0.16s ease, box-shadow 0.16s ease;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
     }
     .bento-card:hover {
       transform: translateY(-2px);
       box-shadow: 0 14px 28px -8px rgba(99, 102, 241, 0.14);
+    }
+    .bento-card.dragging-tile {
+      transform: scale(1.03);
+      border-color: #6366F1;
+      box-shadow: 0 20px 35px -8px rgba(99, 102, 241, 0.32);
+      z-index: 30;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    .bento-card.drop-target {
+      border: 2px dashed #EC4899;
+      background: rgba(253, 242, 248, 0.9);
     }
     .grad-primary {
       background: linear-gradient(135deg, #6366F1 0%, #EC4899 100%);
@@ -197,17 +210,67 @@
       isPlayingAll: false,
       correctedCache: {},
       koreanCache: {},
-      prefetchInFlight: {}
+      prefetchInFlight: {},
+      draggingIndex: null,
+      dropTargetIndex: null
     };
 
-    function showToast(msg) {
+    // 타일 길게 누르기(Long-Press) 드래그 상태
+    const longPressDrag = {
+      timer: null,
+      active: false,
+      startIndex: null,
+      startX: 0,
+      startY: 0,
+      suppressClick: false
+    };
+
+    function clearLongPressTimer() {
+      if (longPressDrag.timer) {
+        clearTimeout(longPressDrag.timer);
+        longPressDrag.timer = null;
+      }
+    }
+
+    function findTileIndexAtPoint(clientX, clientY) {
+      const tiles = document.querySelectorAll('[data-script-index]');
+      for (const el of tiles) {
+        const rect = el.getBoundingClientRect();
+        if (
+          clientX >= rect.left &&
+          clientX <= rect.right &&
+          clientY >= rect.top &&
+          clientY <= rect.bottom
+        ) {
+          const idx = Number(el.getAttribute('data-script-index'));
+          if (!Number.isNaN(idx)) return idx;
+        }
+      }
+      return null;
+    }
+
+    function applyTileVisualHighlights() {
+      const tiles = document.querySelectorAll('[data-script-index]');
+      tiles.forEach(el => {
+        const idx = Number(el.getAttribute('data-script-index'));
+        el.classList.toggle('dragging-tile', longPressDrag.active && idx === longPressDrag.startIndex);
+        el.classList.toggle(
+          'drop-target',
+          longPressDrag.active &&
+          state.dropTargetIndex === idx &&
+          idx !== longPressDrag.startIndex
+        );
+      });
+    }
+
+    function showToast(msg, duration = 2600) {
       state.toast = msg;
       render();
       clearTimeout(window.__toastTimer);
       window.__toastTimer = setTimeout(() => {
         state.toast = '';
         render();
-      }, 2800);
+      }, duration);
     }
 
     function loadData() {
@@ -301,7 +364,6 @@
           temperature: 0.4
         }
       };
-      // 빠른 응답을 위해 thinking 지원 모델의 thinkingBudget 최소화 시도, 미지원 시 일반 호출로 자동 폴백
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -389,7 +451,6 @@
       return korean;
     }
 
-    // 다음 문장의 한국어 문제를 백그라운드에서 미리 준비 (제출 즉시 다음 문제 표시)
     function prefetchNextQuestion(script, nextIdx) {
       if (!script || nextIdx >= script.sentences.length) return;
       const nextEng = script.sentences[nextIdx];
@@ -433,7 +494,6 @@
       const idx = script.currentIndex;
       const engSentence = script.sentences[idx];
 
-      // 이미 백그라운드에서 번역된 캐시가 있으면 로딩 없이 즉시 표시
       if (state.koreanCache[engSentence]) {
         state.currentQuestion = {
           index: idx,
@@ -498,7 +558,6 @@
       state.submitting = true;
       render();
 
-      // 피드백 요청과 다음 문제 번역을 동시에 병렬 실행하여 대기 시간 최소화
       const nextIdx = q.index + 1;
       if (nextIdx < script.sentences.length) {
         prefetchNextQuestion(script, nextIdx);
@@ -523,7 +582,6 @@
         });
         script.currentIndex = nextIdx;
 
-        // 전체 문장을 모두 완료한 경우 완료 횟수 +1 증가
         if (script.currentIndex >= script.sentences.length) {
           script.completedCount = (script.completedCount || 0) + 1;
           showToast(`축하합니다! "${script.title}" 완료 ${script.completedCount}회 달성!`);
@@ -647,6 +705,10 @@
     }
 
     function openScript(scriptId, mode = 'writing') {
+      if (longPressDrag.suppressClick) {
+        longPressDrag.suppressClick = false;
+        return;
+      }
       stopAudio();
       state.activeScriptId = scriptId;
       state.mode = mode;
@@ -708,7 +770,6 @@
         'bg-amber-100 text-amber-800'
       ];
 
-      const totalScripts = state.scripts.length;
       const cards = state.scripts.map((s, i) => {
         const total = s.sentences.length;
         const done = Math.min(s.currentIndex, total);
@@ -716,7 +777,9 @@
         const badgeClass = themes[i % themes.length];
 
         return `
-          <div class="bento-card p-5 sm:p-6 flex flex-col justify-between gap-5">
+          <div data-script-index="${i}"
+            onpointerdown="window.appActions.onTilePointerDown(event, ${i})"
+            class="bento-card p-5 sm:p-6 flex flex-col justify-between gap-5 cursor-pointer select-none">
             <div>
               <div class="flex items-center justify-between gap-2 mb-3">
                 <div class="flex items-center gap-1.5">
@@ -725,20 +788,12 @@
                     ${escapeHtml(s.category || '일반')}
                   </span>
                 </div>
-                <div class="flex items-center gap-1">
-                  <button onclick="window.appActions.moveScript(${i}, -1)" ${i === 0 ? 'disabled' : ''} title="앞으로 이동"
-                    class="soft-btn px-2 py-1 text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200">
-                    ←
-                  </button>
-                  <button onclick="window.appActions.moveScript(${i}, 1)" ${i === totalScripts - 1 ? 'disabled' : ''} title="뒤로 이동"
-                    class="soft-btn px-2 py-1 text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200">
-                    →
-                  </button>
-                  <button onclick="window.appActions.openEditModal('${s.id}')"
+                <div class="flex items-center gap-1.5" onpointerdown="event.stopPropagation()">
+                  <button onclick="event.stopPropagation(); window.appActions.openEditModal('${s.id}')"
                     class="soft-btn px-2.5 py-1 text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200">
                     수정
                   </button>
-                  <button onclick="window.appActions.deleteScript('${s.id}')"
+                  <button onclick="event.stopPropagation(); window.appActions.deleteScript('${s.id}')"
                     class="soft-btn px-2.5 py-1 text-xs font-semibold bg-rose-50 text-rose-600 hover:bg-rose-100">
                     삭제
                   </button>
@@ -762,7 +817,7 @@
               </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-2.5">
+            <div class="grid grid-cols-2 gap-2.5" onpointerdown="event.stopPropagation()">
               <button onclick="window.appActions.openScript('${s.id}', 'writing')"
                 class="soft-btn grad-primary py-2.5 px-3 text-xs sm:text-sm font-bold">
                 Writing (${done + 1 <= total ? done + 1 : total}/${total})
@@ -780,7 +835,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div>
             <h2 class="font-brand text-2xl sm:text-3xl font-extrabold text-slate-900">Library</h2>
-            <p class="text-xs sm:text-sm text-slate-500">화살표(←/→)로 대본 순서를 자유롭게 바꾸고, 완료 횟수를 확인하세요.</p>
+            <p class="text-xs sm:text-sm text-slate-500">대본 타일을 길게 눌러 원하는 위치로 끌어서 순서를 변경하세요.</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <button onclick="window.appActions.exportBackup()"
@@ -1160,12 +1215,86 @@
         else if (state.view === 'history') bodyHtml = renderHistoryView();
 
         root.innerHTML = `${renderHeader()}${bodyHtml}${renderModals()}${toastHtml}`;
+        if (longPressDrag.active) {
+          applyTileVisualHighlights();
+        }
       } catch (err) {
         root.innerHTML = `<div class="glass-panel p-6 text-sm font-semibold text-rose-700">화면 렌더링 중 오류가 발생했습니다: ${escapeHtml(err.message)}</div>`;
       }
     }
 
+    window.addEventListener('pointermove', (e) => {
+      if (!longPressDrag.active) {
+        if (longPressDrag.timer) {
+          const dx = Math.abs(e.clientX - longPressDrag.startX);
+          const dy = Math.abs(e.clientY - longPressDrag.startY);
+          if (dx > 10 || dy > 10) {
+            clearLongPressTimer();
+          }
+        }
+        return;
+      }
+      e.preventDefault();
+      const targetIdx = findTileIndexAtPoint(e.clientX, e.clientY);
+      if (targetIdx !== null && targetIdx !== state.dropTargetIndex) {
+        state.dropTargetIndex = targetIdx;
+        applyTileVisualHighlights();
+      }
+    }, { passive: false });
+
+    window.addEventListener('pointerup', (e) => {
+      clearLongPressTimer();
+      if (!longPressDrag.active) return;
+
+      const fromIdx = longPressDrag.startIndex;
+      const toIdx = findTileIndexAtPoint(e.clientX, e.clientY) ?? state.dropTargetIndex;
+
+      longPressDrag.active = false;
+      longPressDrag.startIndex = null;
+      state.draggingIndex = null;
+      state.dropTargetIndex = null;
+
+      if (fromIdx !== null && toIdx !== null && fromIdx !== toIdx) {
+        const list = [...state.scripts];
+        const [moved] = list.splice(fromIdx, 1);
+        list.splice(toIdx, 0, moved);
+        state.scripts = list;
+        saveScripts();
+        showToast(`"${moved.title}" 대본을 ${toIdx + 1}번째로 이동했습니다.`);
+      } else {
+        render();
+      }
+    });
+
+    window.addEventListener('pointercancel', () => {
+      clearLongPressTimer();
+      if (longPressDrag.active) {
+        longPressDrag.active = false;
+        longPressDrag.startIndex = null;
+        state.draggingIndex = null;
+        state.dropTargetIndex = null;
+        render();
+      }
+    });
+
     window.appActions = {
+      onTilePointerDown(event, index) {
+        if (event.button !== undefined && event.button !== 0) return;
+        clearLongPressTimer();
+        longPressDrag.startIndex = index;
+        longPressDrag.startX = event.clientX;
+        longPressDrag.startY = event.clientY;
+        longPressDrag.active = false;
+
+        longPressDrag.timer = setTimeout(() => {
+          longPressDrag.active = true;
+          longPressDrag.suppressClick = true;
+          state.draggingIndex = index;
+          state.dropTargetIndex = index;
+          applyTileVisualHighlights();
+          showToast('원하는 대본 위치 위로 끌어다 놓으세요.', 1800);
+        }, 350);
+      },
       goLibrary() {
         stopAudio();
         state.view = 'library';
@@ -1174,16 +1303,6 @@
       goHistory() {
         stopAudio();
         state.view = 'history';
-        render();
-      },
-      moveScript(index, direction) {
-        const targetIndex = index + direction;
-        if (targetIndex < 0 || targetIndex >= state.scripts.length) return;
-        const list = [...state.scripts];
-        const [moved] = list.splice(index, 1);
-        list.splice(targetIndex, 0, moved);
-        state.scripts = list;
-        saveScripts();
         render();
       },
       openApiModal() {
