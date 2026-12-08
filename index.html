@@ -645,7 +645,6 @@
       const enVoices = voices.filter(v => /^en(-|_|$)/i.test(v.lang));
       const pool = enVoices.length ? enVoices : voices;
 
-      // 자연스럽고 귀가 덜 피곤한 보이스 우선 순위
       const maleNames = /daniel|oliver|thomas|ryan|guy|christopher|arthur|alex|fred|david|mark|aaron|jorge|diego|lee|rishi|male/i;
       const femaleNames = /samantha|ava|allison|victoria|karen|moira|tessa|fiona|susan|aria|jenny|zira|hazel|serena|martha|female/i;
       const smoothHints = /natural|neural|online|enhanced|premium|siri|google/i;
@@ -689,13 +688,11 @@
       const spokenText = await normalizeSentenceForSpeech(rawText);
       const utter = new SpeechSynthesisUtterance(spokenText);
       utter.lang = 'en-US';
-      // 사용자가 선택한 속도(playbackRate)를 그대로 유지
       utter.rate = rate;
 
       const { voice, matchedExplicit } = pickVoiceByGender(state.voiceGender);
       if (voice) utter.voice = voice;
 
-      // 여자 음성은 하이톤 피로도를 줄이고, 남자 음성은 기계음 왜곡을 줄인 자연스러운 톤 설정
       if (state.voiceGender === 'male') {
         utter.pitch = matchedExplicit ? 0.96 : 0.86;
       } else {
@@ -950,35 +947,35 @@
     }
 
     function renderWritingMode(script, total, currentPosDisplay) {
-      const historyHtml = script.history.length
+      // 최근에 푼 문제가 현재 문제 바로 위에 오도록 역순 배치 (스크롤을 살짝만 올려도 방금 푼 문제부터 복습)
+      const reversedHistory = [...script.history].reverse();
+      const historyHtml = reversedHistory.length
         ? `
-          <div class="mb-6 space-y-3">
-            <div class="flex items-center justify-between">
-              <h3 class="text-xs sm:text-sm font-bold text-slate-700">완료한 문제 이력 (${script.history.length}개 · 위로 스크롤해 복습)</h3>
+          <div class="mb-6 space-y-4">
+            <div class="flex items-center justify-between px-1">
+              <h3 class="text-xs sm:text-sm font-bold text-slate-700">푼 문제 흐름 (${script.history.length}개 완료 · 위로 스크롤해 직전 문제 복습)</h3>
               <button onclick="window.appActions.resetProgress('${script.id}')" class="text-xs font-semibold text-slate-400 hover:text-rose-600">
                 현재 회차 초기화
               </button>
             </div>
-            <div class="max-h-80 overflow-y-auto space-y-3 pr-1">
-              ${script.history.map(item => `
-                <div class="bento-card p-4 sm:p-5">
-                  <div class="flex items-center justify-between text-xs font-semibold text-slate-400 mb-2">
-                    <span class="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-600 font-bold">#${item.number} / ${total}</span>
-                    <span>${item.date}</span>
-                  </div>
-                  <p class="text-sm font-bold text-slate-900 mb-2.5">${escapeHtml(item.korean)}</p>
-                  <div class="text-xs bg-indigo-50 border border-indigo-100 rounded-xl p-3 mb-2">
-                    <span class="font-bold text-indigo-700">내 영작:</span> ${escapeHtml(item.userAnswer)}
-                  </div>
-                  <div class="text-xs bg-emerald-50 border border-emerald-100 rounded-xl p-3 mb-2">
-                    <span class="font-bold text-emerald-700">원문:</span> ${escapeHtml(item.originalEnglish)}
-                  </div>
-                  <div class="text-xs sm:text-sm bg-amber-50 border border-amber-200 rounded-xl p-3 text-slate-800 leading-relaxed">
-                    <span class="font-bold text-pink-700">AI 피드백:</span> ${escapeHtml(item.feedback)}
-                  </div>
+            ${reversedHistory.map(item => `
+              <div class="bento-card p-5 sm:p-6">
+                <div class="flex items-center justify-between text-xs font-semibold text-slate-400 mb-2">
+                  <span class="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-600 font-bold">#${item.number} / ${total}</span>
+                  <span>${item.date}</span>
                 </div>
-              `).join('')}
-            </div>
+                <p class="text-base font-bold text-slate-900 mb-3">${escapeHtml(item.korean)}</p>
+                <div class="text-xs sm:text-sm bg-indigo-50/80 border border-indigo-100 rounded-xl p-3 mb-2">
+                  <span class="font-bold text-indigo-700">내 영작:</span> ${escapeHtml(item.userAnswer)}
+                </div>
+                <div class="text-xs sm:text-sm bg-emerald-50/80 border border-emerald-100 rounded-xl p-3 mb-2.5">
+                  <span class="font-bold text-emerald-700">원문:</span> ${escapeHtml(item.originalEnglish)}
+                </div>
+                <div class="text-xs sm:text-sm bg-amber-50/90 border border-amber-200/80 rounded-xl p-3.5 text-slate-800 leading-relaxed">
+                  <span class="font-bold text-pink-700">AI 피드백:</span> ${escapeHtml(item.feedback)}
+                </div>
+              </div>
+            `).join('')}
           </div>
         `
         : '';
@@ -989,7 +986,7 @@
           <div class="glass-panel p-8 text-center">
             <div class="mb-2">${renderCompletedBadge(script.completedCount)}</div>
             <h3 class="text-xl font-extrabold text-slate-900 mb-2">이 대본의 ${total}개 문장을 모두 완료했습니다!</h3>
-            <p class="text-sm text-slate-500 mb-5">다시 풀기를 누르면 누적 완료 횟수(${script.completedCount || 0}회)는 유지된 채 1번 문제부터 새 회차를 시작합니다.</p>
+            <p class="text-sm text-slate-500 mb-5">위쪽으로 스크롤해 푼 문제들을 살펴보거나, 아래 버튼으로 다음 회차를 시작할 수 있습니다.</p>
             <button onclick="window.appActions.resetProgress('${script.id}')" class="soft-btn grad-primary px-6 py-2.5 text-sm font-bold">
               1번부터 다음 회차 풀기
             </button>
@@ -1003,9 +1000,9 @@
         <div class="glass-panel p-5 sm:p-7">
           <div class="flex items-center justify-between mb-4">
             <span class="px-3.5 py-1 rounded-full text-xs sm:text-sm font-extrabold bg-indigo-50 text-indigo-700">
-              ${currentPosDisplay}/${total}
+              현재 문제 ${currentPosDisplay}/${total}
             </span>
-            <span class="text-xs font-medium text-slate-500">한국어 문장을 영어로 작성해 주세요</span>
+            <span class="text-xs font-medium text-slate-500">제출하면 아래로 새 문제가 이어집니다</span>
           </div>
 
           ${
